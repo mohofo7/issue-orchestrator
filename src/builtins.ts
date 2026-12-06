@@ -1,7 +1,10 @@
+import { builtinTools } from "./agent/tools.js";
+import { buildCommand } from "./commands/build.js";
 import { specCommand } from "./commands/spec.js";
 import { createAnthropicProvider } from "./llm/anthropic.js";
 import { createOpenAiProvider } from "./llm/openai.js";
 import type { IssuePilotPlugin } from "./plugins/types.js";
+import { localSandbox } from "./sandbox/local.js";
 import { noopTracer } from "./tracing/noop.js";
 
 /** Everything IssuePilot ships with is registered the same way a plugin would be. */
@@ -11,6 +14,9 @@ export const builtinPlugin: IssuePilotPlugin = {
     api.addProvider("anthropic", createAnthropicProvider);
     api.addProvider("openai", createOpenAiProvider);
     api.addTracer("none", () => noopTracer);
+    api.addSandbox("local", () => localSandbox);
     api.addCommand(specCommand);
+    api.addCommand(buildCommand);
+    for (const tool of builtinTools) api.addTool(tool);
   },
 };

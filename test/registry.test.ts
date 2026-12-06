@@ -17,7 +17,12 @@ describe("plugins", () => {
       plugins: [new URL("./fixtures/echo-plugin.ts", import.meta.url).href],
     });
     const runtime = await createRuntime(config, silentLogger);
-    const res = await runtime.llm.generate({ model: "echo-1", system: "", messages: [{ role: "user", content: "hi" }], maxTokens: 10 });
+    const res = await runtime.llm.generate({
+      model: "echo-1",
+      system: "",
+      messages: [{ role: "user", content: "hi" }],
+      maxTokens: 10,
+    });
     expect(res.text).toBe("echo: hi");
   });
 

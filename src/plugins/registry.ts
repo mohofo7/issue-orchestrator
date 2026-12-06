@@ -1,3 +1,4 @@
+import type { AgentTool } from "../agent/tools.js";
 import type {
   Command,
   IssuePilotPlugin,
@@ -12,6 +13,8 @@ export class PluginRegistry implements PluginApi {
   readonly tracers = new Map<string, TracerFactory>();
   readonly sandboxes = new Map<string, SandboxFactory>();
   readonly commands: Command[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly tools: AgentTool<any>[] = [];
 
   addProvider(name: string, factory: LlmProviderFactory): void {
     this.providers.set(name, factory);
@@ -27,6 +30,14 @@ export class PluginRegistry implements PluginApi {
 
   addCommand(command: Command): void {
     this.commands.push(command);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  addTool(tool: AgentTool<any>): void {
+    // A plugin may replace a built-in tool by registering one with the same name.
+    const index = this.tools.findIndex((t) => t.name === tool.name);
+    if (index >= 0) this.tools[index] = tool;
+    else this.tools.push(tool);
   }
 
   async use(plugin: IssuePilotPlugin): Promise<void> {

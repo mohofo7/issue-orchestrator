@@ -1,6 +1,7 @@
 import { defaultRepoConfig, parseRepoConfig, REPO_CONFIG_PATH } from "../config/repo-config.js";
 import type { GitHubClient } from "../github/client.js";
-import type { Command, LlmProvider, Tracer } from "../plugins/types.js";
+import type { AgentTool } from "../agent/tools.js";
+import type { Command, LlmProvider, Sandbox, Tracer } from "../plugins/types.js";
 import { formatError } from "./comments.js";
 import type { IssuePilotEvent } from "./events.js";
 import type { Logger } from "./logger.js";
@@ -10,6 +11,9 @@ export interface Runtime {
   llm: LlmProvider;
   defaultModel: string;
   tracer: Tracer;
+  sandbox: Sandbox;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  tools: AgentTool<any>[];
   log: Logger;
 }
 
@@ -52,12 +56,26 @@ export async function handleEvent(runtime: Runtime, github: GitHubClient, event:
     const trace = runtime.tracer.startTrace(`issuepilot.${command.name}`, { ...where, model });
     log.info("running command", { ...where, command: command.name, model });
     try {
-      await command.run({ event, config, github, llm: runtime.llm, model, trace, log });
+      await command.run({
+        event,
+        config,
+        github,
+        llm: runtime.llm,
+        model,
+        sandbox: runtime.sandbox,
+        tools: runtime.tools,
+        trace,
+        log,
+      });
       await trace.end({ output: "ok" });
     } catch (error) {
       await trace.end({ error });
       log.error("command failed", { ...where, command: command.name, error: String(error) });
-      await github.createComment(event.repo, event.issueNumber, formatError(`finish \`${command.name}\``, error, trace.url));
+      await github.createComment(
+        event.repo,
+        event.issueNumber,
+        formatError(`finish \`${command.name}\``, error, trace.url),
+      );
     }
   } catch (error) {
     log.error("event handling failed", { ...where, error: String(error) });

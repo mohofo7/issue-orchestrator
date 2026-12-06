@@ -19,8 +19,25 @@ const OVERVIEW_FILES = ["README.md", "CONTRIBUTING.md", "package.json", "pyproje
 
 // Common words and path segments that match almost everything.
 const STOPWORDS = new Set([
-  "the", "and", "for", "with", "this", "that", "from", "when", "should", "not", "are", "add",
-  "src", "lib", "app", "index", "test", "tests", "dist",
+  "the",
+  "and",
+  "for",
+  "with",
+  "this",
+  "that",
+  "from",
+  "when",
+  "should",
+  "not",
+  "are",
+  "add",
+  "src",
+  "lib",
+  "app",
+  "index",
+  "test",
+  "tests",
+  "dist",
 ]);
 
 export function makeIgnoreMatcher(ignorePaths: string[]): (path: string) => boolean {
@@ -60,7 +77,7 @@ export async function gatherRepoContext(
   issue: Issue,
   ignorePaths: string[],
 ): Promise<RepoContext> {
-  const ref = await github.getDefaultBranch(repo);
+  const ref = (await github.getRepoInfo(repo)).defaultBranch;
   const isIgnored = makeIgnoreMatcher(ignorePaths);
   const paths = (await github.listFiles(repo, ref)).filter((p) => !isIgnored(p));
 

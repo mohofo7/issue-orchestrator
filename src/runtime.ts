@@ -12,12 +12,15 @@ export async function createRuntime(config: AppConfig, log: Logger): Promise<Run
 
   const providerFactory = registry.get(registry.providers, "provider", config.provider);
   const tracerFactory = registry.get(registry.tracers, "tracer", config.tracer);
+  const sandboxFactory = registry.get(registry.sandboxes, "sandbox", config.sandbox);
 
   return {
     commands: registry.commands,
     llm: providerFactory({ apiKey: config.apiKey, baseUrl: config.baseUrl }),
     defaultModel: defaultModel(config),
     tracer: tracerFactory(),
+    sandbox: sandboxFactory(),
+    tools: registry.tools,
     log,
   };
 }

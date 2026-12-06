@@ -4,7 +4,14 @@ import { makeIgnoreMatcher, pickRelevantFiles } from "../src/core/repo-context.j
 describe("makeIgnoreMatcher", () => {
   it("always hides secrets and vendored files", () => {
     const ignored = makeIgnoreMatcher([]);
-    for (const p of [".env", ".env.local", "apps/web/.env", "keys/server.pem", "node_modules/x/index.js", ".git/config"]) {
+    for (const p of [
+      ".env",
+      ".env.local",
+      "apps/web/.env",
+      "keys/server.pem",
+      "node_modules/x/index.js",
+      ".git/config",
+    ]) {
       expect(ignored(p), p).toBe(true);
     }
     expect(ignored("src/index.ts")).toBe(false);

@@ -24,7 +24,9 @@ describe("toIssuePilotEvent", () => {
 
   it("ignores labels on pull requests and other actions", () => {
     const base = { issue: { number: 7 }, label: { name: "x" }, repository, sender };
-    expect(toIssuePilotEvent("issues", { ...base, action: "labeled", issue: { number: 7, pull_request: {} } })).toBeNull();
+    expect(
+      toIssuePilotEvent("issues", { ...base, action: "labeled", issue: { number: 7, pull_request: {} } }),
+    ).toBeNull();
     expect(toIssuePilotEvent("issues", { ...base, action: "opened" })).toBeNull();
   });
 
@@ -36,7 +38,12 @@ describe("toIssuePilotEvent", () => {
       repository,
       sender,
     });
-    expect(event).toMatchObject({ kind: "issue_comment", isPullRequest: true, body: "/approve", actor: { isBot: true } });
+    expect(event).toMatchObject({
+      kind: "issue_comment",
+      isPullRequest: true,
+      body: "/approve",
+      actor: { isBot: true },
+    });
   });
 
   it("returns null for unknown events and malformed payloads", () => {
