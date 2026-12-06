@@ -33,13 +33,16 @@ async function main(): Promise<void> {
     webhooks: { secret: requireEnv("GITHUB_WEBHOOK_SECRET") },
   });
 
-  app.webhooks.on(["issues.labeled", "issue_comment.created"], ({ octokit, name, payload }) => {
-    const event = toIssuePilotEvent(name, payload);
-    if (!event) return;
-    // Answer GitHub right away and work in the background: webhooks time out after 10s.
-    const getToken = async () => ((await octokit.auth({ type: "installation" })) as { token: string }).token;
-    void handleEvent(runtime, createGitHubClient(octokit, getToken), event);
-  });
+  app.webhooks.on(
+    ["issues.labeled", "issue_comment.created", "pull_request_review_comment.created"],
+    ({ octokit, name, payload }) => {
+      const event = toIssuePilotEvent(name, payload);
+      if (!event) return;
+      // Answer GitHub right away and work in the background: webhooks time out after 10s.
+      const getToken = async () => ((await octokit.auth({ type: "installation" })) as { token: string }).token;
+      void handleEvent(runtime, createGitHubClient(octokit, getToken), event);
+    },
+  );
   app.webhooks.onError((error) => log.error("webhook error", { error: error.message }));
 
   const middleware = createNodeMiddleware(app);

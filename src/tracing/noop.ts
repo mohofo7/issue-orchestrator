@@ -8,5 +8,5 @@ const noopTrace: Trace = {
 
 export const noopTracer: Tracer = {
   name: "none",
-  startTrace: () => noopTrace,
+  startTrace: async () => noopTrace,
 };

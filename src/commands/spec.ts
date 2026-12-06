@@ -25,9 +25,10 @@ export const specCommand: Command = {
       messages: [{ role: "user" as const, content: buildSpecPrompt(issue, context, config.prompts.spec) }],
       maxTokens: 16_000,
     };
-    const response = await trace.span("generate_spec", () => llm.generate(request), { files: context.files.length });
+    const startedAt = new Date();
+    const response = await llm.generate(request);
     const costUsd = estimateCostUsd(model, response.usage);
-    trace.generation("spec", request, response, costUsd);
+    trace.generation("generate_spec", request, response, costUsd, startedAt);
 
     const footer = formatFooter({
       model: response.model,

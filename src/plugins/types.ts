@@ -83,13 +83,20 @@ export interface Trace {
   /** Link to the trace in the tracing UI, if the tracer has one. */
   readonly url?: string;
   span<T>(name: string, fn: () => Promise<T>, input?: unknown): Promise<T>;
-  generation(name: string, request: LlmRequest, response: LlmResponse, costUsd?: number): void;
+  /** Records one model call that started at `startedAt` and just finished. */
+  generation(
+    name: string,
+    request: LlmRequest,
+    response: LlmResponse,
+    costUsd: number | undefined,
+    startedAt: Date,
+  ): void;
   end(result: { output?: unknown; error?: unknown }): Promise<void>;
 }
 
 export interface Tracer {
   readonly name: string;
-  startTrace(name: string, metadata: Record<string, unknown>): Trace;
+  startTrace(name: string, metadata: Record<string, unknown>): Promise<Trace>;
 }
 
 export type TracerFactory = () => Tracer;

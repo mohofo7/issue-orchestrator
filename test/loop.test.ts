@@ -32,7 +32,7 @@ async function run(
     tools: builtinTools,
     toolContext,
     limits,
-    trace: noopTracer.startTrace("t", {}),
+    trace: await noopTracer.startTrace("t", {}),
   });
   return { result, llm };
 }

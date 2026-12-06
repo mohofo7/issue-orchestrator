@@ -51,3 +51,26 @@ describe("toIssuePilotEvent", () => {
     expect(toIssuePilotEvent("issues", { action: "labeled" })).toBeNull();
   });
 });
+
+describe("review comments", () => {
+  it("maps an inline review comment on a pull request", () => {
+    const event = toIssuePilotEvent("pull_request_review_comment", {
+      action: "created",
+      pull_request: { number: 8 },
+      comment: { id: 3, body: "/fix x", path: "a.ts", line: 4, diff_hunk: "@@", user: { login: "dana", type: "User" } },
+      repository: { name: "demo", owner: { login: "acme" } },
+      sender: { login: "dana", type: "User" },
+    });
+    expect(event).toEqual({
+      kind: "review_comment",
+      repo: { owner: "acme", repo: "demo" },
+      issueNumber: 8,
+      commentId: 3,
+      body: "/fix x",
+      path: "a.ts",
+      line: 4,
+      diffHunk: "@@",
+      actor: { login: "dana", isBot: false },
+    });
+  });
+});

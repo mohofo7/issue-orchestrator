@@ -53,7 +53,7 @@ export async function handleEvent(runtime: Runtime, github: GitHubClient, event:
     }
 
     const model = config.model ?? runtime.defaultModel;
-    const trace = runtime.tracer.startTrace(`issuepilot.${command.name}`, { ...where, model });
+    const trace = await runtime.tracer.startTrace(`issuepilot.${command.name}`, { ...where, model });
     log.info("running command", { ...where, command: command.name, model });
     try {
       await command.run({

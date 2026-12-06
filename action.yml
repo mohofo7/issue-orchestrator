@@ -21,8 +21,17 @@ inputs:
     description: Default model. Repos can override it in .github/issuepilot.yml.
     required: false
   tracer:
-    description: Tracing backend.
+    description: Tracing backend, "none" or "langfuse".
     default: none
+  langfuse-public-key:
+    description: Langfuse public key (needed when tracer is langfuse).
+    required: false
+  langfuse-secret-key:
+    description: Langfuse secret key. Pass it from a repository secret.
+    required: false
+  langfuse-base-url:
+    description: Langfuse URL. Defaults to Langfuse Cloud (EU).
+    required: false
   sandbox:
     description: Where the build agent runs.
     default: local
