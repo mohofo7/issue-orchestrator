@@ -1,0 +1,84 @@
+import { z } from "zod";
+
+/**
+ * IssuePilot's own event shape. Both entry points (webhook server and GitHub
+ * Action) turn GitHub payloads into these, so the core never sees raw payloads.
+ */
+export interface RepoRef {
+  owner: string;
+  repo: string;
+}
+
+export interface Actor {
+  login: string;
+  isBot: boolean;
+}
+
+export type IssuePilotEvent =
+  | {
+      kind: "issue_labeled";
+      repo: RepoRef;
+      issueNumber: number;
+      label: string;
+      actor: Actor;
+    }
+  | {
+      kind: "issue_comment";
+      repo: RepoRef;
+      issueNumber: number;
+      isPullRequest: boolean;
+      commentId: number;
+      body: string;
+      actor: Actor;
+    };
+
+const user = z.object({ login: z.string(), type: z.string() });
+const repository = z.object({ name: z.string(), owner: z.object({ login: z.string() }) });
+
+const labeledPayload = z.object({
+  action: z.literal("labeled"),
+  issue: z.object({ number: z.number(), pull_request: z.unknown().optional() }),
+  label: z.object({ name: z.string() }),
+  repository,
+  sender: user,
+});
+
+const commentPayload = z.object({
+  action: z.literal("created"),
+  issue: z.object({ number: z.number(), pull_request: z.unknown().optional() }),
+  comment: z.object({ id: z.number(), body: z.string(), user }),
+  repository,
+  sender: user,
+});
+
+const actor = (u: z.infer<typeof user>): Actor => ({ login: u.login, isBot: u.type === "Bot" });
+const repoRef = (r: z.infer<typeof repository>): RepoRef => ({ owner: r.owner.login, repo: r.name });
+
+/** Returns null for events IssuePilot doesn't handle. */
+export function toIssuePilotEvent(eventName: string, payload: unknown): IssuePilotEvent | null {
+  if (eventName === "issues") {
+    const p = labeledPayload.safeParse(payload);
+    if (!p.success || p.data.issue.pull_request) return null;
+    return {
+      kind: "issue_labeled",
+      repo: repoRef(p.data.repository),
+      issueNumber: p.data.issue.number,
+      label: p.data.label.name,
+      actor: actor(p.data.sender),
+    };
+  }
+  if (eventName === "issue_comment") {
+    const p = commentPayload.safeParse(payload);
+    if (!p.success) return null;
+    return {
+      kind: "issue_comment",
+      repo: repoRef(p.data.repository),
+      issueNumber: p.data.issue.number,
+      isPullRequest: Boolean(p.data.issue.pull_request),
+      commentId: p.data.comment.id,
+      body: p.data.comment.body,
+      actor: actor(p.data.comment.user),
+    };
+  }
+  return null;
+}

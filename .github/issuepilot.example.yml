@@ -1,0 +1,16 @@
+# Copy to .github/issuepilot.yml in your repo. Every field is optional.
+model: claude-sonnet-5-5
+triggers:
+  specLabel: ai:spec
+  buildLabel: ai:build
+allowedCommands:
+  - npm test
+  - npm run lint
+commandTimeoutSeconds: 300
+maxIterations: 25
+maxTokensPerRun: 1000000
+maxCostUsd: 2
+ignorePaths:
+  - "docs/**"
+prompts:
+  spec: Prefer small, incremental changes.

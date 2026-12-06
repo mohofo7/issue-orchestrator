@@ -1,0 +1,54 @@
+{
+  "name": "issuepilot",
+  "version": "0.1.0",
+  "description": "An open-source GitHub App that acts as an AI coding teammate: issues become specs and draft PRs.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@10.28.0",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && pnpm run bundle:action",
+    "bundle:action": "esbuild src/entry/action.ts --bundle --platform=node --target=node22 --format=esm --minify --outfile=action-dist/index.js --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "start": "node dist/entry/server.js",
+    "dev": "tsx watch src/entry/server.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@actions/core": "^3.0.1",
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@octokit/app": "^16.1.5",
+    "@octokit/core": "^7.0.8",
+    "@octokit/webhooks": "^14.3.0",
+    "openai": "^7.71.0",
+    "picomatch": "^4.0.7",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.20.7",
+    "@types/picomatch": "^4.0.3",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

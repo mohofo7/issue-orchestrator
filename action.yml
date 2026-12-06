@@ -1,0 +1,34 @@
+name: IssuePilot
+description: AI coding teammate that turns issues into specs and draft PRs.
+author: mohofo7
+branding:
+  icon: navigation
+  color: blue
+inputs:
+  github-token:
+    description: Token used to read the repo and post comments.
+    default: ${{ github.token }}
+  provider:
+    description: LLM provider, "anthropic" or "openai" (openai also covers OpenAI-compatible servers).
+    default: anthropic
+  api-key:
+    description: API key for the provider. Pass it from a repository secret.
+    required: false
+  base-url:
+    description: Custom endpoint for an OpenAI-compatible server, for example https://openrouter.ai/api/v1.
+    required: false
+  model:
+    description: Default model. Repos can override it in .github/issuepilot.yml.
+    required: false
+  tracer:
+    description: Tracing backend.
+    default: none
+  sandbox:
+    description: Where the build agent runs.
+    default: local
+  plugins:
+    description: Comma-separated npm packages with extra IssuePilot plugins (must be installed in the workflow).
+    required: false
+runs:
+  using: node24
+  main: action-dist/index.js

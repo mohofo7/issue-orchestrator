@@ -1,0 +1,69 @@
+import type {
+  Command,
+  IssuePilotPlugin,
+  LlmProviderFactory,
+  PluginApi,
+  SandboxFactory,
+  TracerFactory,
+} from "./types.js";
+
+export class PluginRegistry implements PluginApi {
+  readonly providers = new Map<string, LlmProviderFactory>();
+  readonly tracers = new Map<string, TracerFactory>();
+  readonly sandboxes = new Map<string, SandboxFactory>();
+  readonly commands: Command[] = [];
+
+  addProvider(name: string, factory: LlmProviderFactory): void {
+    this.providers.set(name, factory);
+  }
+
+  addTracer(name: string, factory: TracerFactory): void {
+    this.tracers.set(name, factory);
+  }
+
+  addSandbox(name: string, factory: SandboxFactory): void {
+    this.sandboxes.set(name, factory);
+  }
+
+  addCommand(command: Command): void {
+    this.commands.push(command);
+  }
+
+  async use(plugin: IssuePilotPlugin): Promise<void> {
+    await plugin.setup(this);
+  }
+
+  get<T>(map: Map<string, T>, kind: string, name: string): T {
+    const value = map.get(name);
+    if (!value) {
+      const known = [...map.keys()].join(", ") || "none";
+      throw new Error(`Unknown ${kind} "${name}". Available: ${known}. Is its plugin listed in ISSUEPILOT_PLUGINS?`);
+    }
+    return value;
+  }
+}
+
+function isPlugin(value: unknown): value is IssuePilotPlugin {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as IssuePilotPlugin).name === "string" &&
+    typeof (value as IssuePilotPlugin).setup === "function"
+  );
+}
+
+/**
+ * Loads plugins by npm package name (or file path). Plugin names come only from
+ * the operator's environment, never from a target repository's config, so a pull
+ * request can't make the server run new code.
+ */
+export async function loadPlugins(registry: PluginRegistry, specifiers: string[]): Promise<void> {
+  for (const specifier of specifiers) {
+    const mod: Record<string, unknown> = await import(specifier);
+    const plugin = mod.default ?? mod.plugin;
+    if (!isPlugin(plugin)) {
+      throw new Error(`"${specifier}" is not an IssuePilot plugin: export default { name, setup(api) }.`);
+    }
+    await registry.use(plugin);
+  }
+}
