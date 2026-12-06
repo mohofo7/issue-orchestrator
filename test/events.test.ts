@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { toIssuePilotEvent } from "../src/core/events.js";
+
+const repository = { name: "demo", owner: { login: "acme" } };
+const sender = { login: "dana", type: "User" };
+
+describe("toIssuePilotEvent", () => {
+  it("maps an issue label event", () => {
+    const event = toIssuePilotEvent("issues", {
+      action: "labeled",
+      issue: { number: 7 },
+      label: { name: "ai:spec" },
+      repository,
+      sender,
+    });
+    expect(event).toEqual({
+      kind: "issue_labeled",
+      repo: { owner: "acme", repo: "demo" },
+      issueNumber: 7,
+      label: "ai:spec",
+      actor: { login: "dana", isBot: false },
+    });
+  });
+
+  it("ignores labels on pull requests and other actions", () => {
+    const base = { issue: { number: 7 }, label: { name: "x" }, repository, sender };
+    expect(toIssuePilotEvent("issues", { ...base, action: "labeled", issue: { number: 7, pull_request: {} } })).toBeNull();
+    expect(toIssuePilotEvent("issues", { ...base, action: "opened" })).toBeNull();
+  });
+
+  it("maps comments and flags bots", () => {
+    const event = toIssuePilotEvent("issue_comment", {
+      action: "created",
+      issue: { number: 3, pull_request: { url: "x" } },
+      comment: { id: 99, body: "/approve", user: { login: "ci", type: "Bot" } },
+      repository,
+      sender,
+    });
+    expect(event).toMatchObject({ kind: "issue_comment", isPullRequest: true, body: "/approve", actor: { isBot: true } });
+  });
+
+  it("returns null for unknown events and malformed payloads", () => {
+    expect(toIssuePilotEvent("push", {})).toBeNull();
+    expect(toIssuePilotEvent("issues", { action: "labeled" })).toBeNull();
+  });
+});

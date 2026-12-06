@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from "vitest";
+import { specCommand } from "../src/commands/spec.js";
+import type { IssuePilotEvent } from "../src/core/events.js";
+import { silentLogger } from "../src/core/logger.js";
+import { handleEvent, type Runtime } from "../src/core/orchestrator.js";
+import type { GitHubClient, Permission } from "../src/github/client.js";
+import type { LlmProvider } from "../src/plugins/types.js";
+import { noopTracer } from "../src/tracing/noop.js";
+
+function fakeGitHub(opts: { permission?: Permission; config?: string | null } = {}) {
+  const comments: string[] = [];
+  const files: Record<string, string> = { "README.md": "# Demo", "src/login.ts": "export {}" };
+  const github: GitHubClient = {
+    getIssue: async (_r, n) => ({ number: n, title: "Fix login", body: "Login breaks", author: "dana" }),
+    createComment: async (_r, _n, body) => {
+      comments.push(body);
+      return { id: comments.length, url: "u" };
+    },
+    getPermission: async () => opts.permission ?? "write",
+    getDefaultBranch: async () => "main",
+    listFiles: async () => [...Object.keys(files), ".env"],
+    getFile: async (_r, path) => (path === ".github/issuepilot.yml" ? (opts.config ?? null) : (files[path] ?? null)),
+  };
+  return { github, comments };
+}
+
+const fakeLlm = (text = "## Goal\nFix it."): LlmProvider => ({
+  name: "fake",
+  generate: vi.fn(async (req) => ({
+    text,
+    model: req.model,
+    stopReason: "end_turn",
+    usage: { inputTokens: 1000, outputTokens: 200 },
+  })),
+});
+
+function runtime(llm: LlmProvider = fakeLlm()): Runtime {
+  return { commands: [specCommand], llm, defaultModel: "claude-sonnet-5-5", tracer: noopTracer, log: silentLogger };
+}
+
+const labeled = (label = "ai:spec", isBot = false): IssuePilotEvent => ({
+  kind: "issue_labeled",
+  repo: { owner: "acme", repo: "demo" },
+  issueNumber: 5,
+  label,
+  actor: { login: "dana", isBot },
+});
+
+describe("handleEvent", () => {
+  it("posts a spec when a collaborator adds ai:spec", async () => {
+    const { github, comments } = fakeGitHub();
+    const llm = fakeLlm();
+    await handleEvent(runtime(llm), github, labeled());
+
+    expect(comments).toHaveLength(1);
+    expect(comments[0]).toContain("<!-- issuepilot:spec -->");
+    expect(comments[0]).toContain("## Goal\nFix it.");
+    expect(comments[0]).toContain("`/approve`");
+    expect(comments[0]).toContain("~$0.0040"); // 1000 in * $2/M + 200 out * $10/M
+
+    const prompt = vi.mocked(llm.generate).mock.calls[0]![0].messages[0]!.content;
+    expect(prompt).toContain('<file path="src/login.ts">');
+    expect(prompt).not.toContain(".env");
+  });
+
+  it("ignores other labels without calling the model", async () => {
+    const { github, comments } = fakeGitHub();
+    const llm = fakeLlm();
+    await handleEvent(runtime(llm), github, labeled("bug"));
+    expect(comments).toEqual([]);
+    expect(llm.generate).not.toHaveBeenCalled();
+  });
+
+  it("ignores users without write access and bots", async () => {
+    for (const [permission, isBot] of [["read", false], ["none", false], ["admin", true]] as const) {
+      const { github, comments } = fakeGitHub({ permission });
+      const llm = fakeLlm();
+      await handleEvent(runtime(llm), github, labeled("ai:spec", isBot));
+      expect(comments).toEqual([]);
+      expect(llm.generate).not.toHaveBeenCalled();
+    }
+  });
+
+  it("uses the repo's own trigger label and model", async () => {
+    const { github, comments } = fakeGitHub({ config: "model: claude-opus-5-5\ntriggers:\n  specLabel: spec-me" });
+    const llm = fakeLlm();
+    await handleEvent(runtime(llm), github, labeled("spec-me"));
+    expect(comments).toHaveLength(1);
+    expect(vi.mocked(llm.generate).mock.calls[0]![0].model).toBe("claude-opus-5-5");
+  });
+
+  it("explains an invalid config instead of running", async () => {
+    const { github, comments } = fakeGitHub({ config: "maxIterations: 9999" });
+    const llm = fakeLlm();
+    await handleEvent(runtime(llm), github, labeled());
+    expect(llm.generate).not.toHaveBeenCalled();
+    expect(comments[0]).toMatch(/couldn't read `\.github\/issuepilot\.yml`[\s\S]*maxIterations/);
+  });
+
+  it("reports a model failure as a comment", async () => {
+    const { github, comments } = fakeGitHub();
+    const llm: LlmProvider = { name: "x", generate: async () => Promise.reject(new Error("rate limited")) };
+    await handleEvent(runtime(llm), github, labeled());
+    expect(comments[0]).toMatch(/couldn't finish `spec`[\s\S]*rate limited/);
+  });
+});

@@ -1,0 +1,51 @@
+/**
+ * Action mode: runs once per workflow event on GitHub's own runners. No server
+ * needed. Comments are posted as github-actions[bot] using the workflow token.
+ */
+import { readFileSync } from "node:fs";
+import * as core from "@actions/core";
+import { Octokit } from "@octokit/core";
+import { appConfigSchema, splitList } from "../config/app-config.js";
+import { toIssuePilotEvent } from "../core/events.js";
+import type { Logger } from "../core/logger.js";
+import { handleEvent } from "../core/orchestrator.js";
+import { createGitHubClient } from "../github/client.js";
+import { createRuntime } from "../runtime.js";
+
+const input = (name: string) => core.getInput(name) || undefined;
+
+const actionsLogger: Logger = {
+  info: (message, data) => core.info(data ? `${message} ${JSON.stringify(data)}` : message),
+  warn: (message, data) => core.warning(data ? `${message} ${JSON.stringify(data)}` : message),
+  error: (message, data) => core.error(data ? `${message} ${JSON.stringify(data)}` : message),
+};
+
+async function main(): Promise<void> {
+  const apiKey = input("api-key");
+  if (apiKey) core.setSecret(apiKey);
+
+  const config = appConfigSchema.parse({
+    provider: input("provider"),
+    apiKey,
+    baseUrl: input("base-url"),
+    model: input("model"),
+    tracer: input("tracer"),
+    sandbox: input("sandbox"),
+    plugins: splitList(input("plugins")),
+  });
+
+  const eventName = process.env.GITHUB_EVENT_NAME ?? "";
+  const eventPath = process.env.GITHUB_EVENT_PATH;
+  const payload: unknown = eventPath ? JSON.parse(readFileSync(eventPath, "utf8")) : {};
+  const event = toIssuePilotEvent(eventName, payload);
+  if (!event) {
+    core.info(`Nothing to do for "${eventName}" events.`);
+    return;
+  }
+
+  const runtime = await createRuntime(config, actionsLogger);
+  const octokit = new Octokit({ auth: core.getInput("github-token", { required: true }) });
+  await handleEvent(runtime, createGitHubClient(octokit), event);
+}
+
+main().catch((error: unknown) => core.setFailed(error instanceof Error ? error.message : String(error)));
