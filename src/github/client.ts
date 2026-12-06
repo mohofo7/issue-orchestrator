@@ -27,6 +27,16 @@ export interface PullRequestRef {
   url: string;
 }
 
+export interface PullRequest extends PullRequestRef {
+  title: string;
+  body: string;
+  headRef: string;
+  baseRef: string;
+  /** False when the head branch lives in a fork. */
+  sameRepo: boolean;
+  state: string;
+}
+
 /** The small slice of the GitHub API that IssuePilot uses. Easy to mock in tests. */
 export interface GitHubClient {
   getIssue(repo: RepoRef, issueNumber: number): Promise<Issue>;
@@ -44,6 +54,11 @@ export interface GitHubClient {
     repo: RepoRef,
     pr: { title: string; body: string; head: string; base: string; draft: boolean },
   ): Promise<PullRequestRef>;
+  getPullRequest(repo: RepoRef, number: number): Promise<PullRequest>;
+  /** Replies in the thread of an inline review comment. */
+  replyToReviewComment(repo: RepoRef, prNumber: number, commentId: number, body: string): Promise<void>;
+  /** Adds an 👀 reaction to show a comment was picked up. */
+  acknowledge(repo: RepoRef, comment: { id: number; isReviewComment: boolean }): Promise<void>;
   /** A token that can push to the repo. Never put it in prompts, comments or logs. */
   getToken(): Promise<string>;
 }
@@ -89,6 +104,41 @@ export function createGitHubClient(octokit: OctokitLike, getToken: () => Promise
       });
       const pr = (data as { number: number; html_url: string }[])[0];
       return pr ? { number: pr.number, url: pr.html_url } : null;
+    },
+
+    async getPullRequest({ owner, repo }, number) {
+      const { data } = await octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+        owner,
+        repo,
+        pull_number: number,
+      });
+      return {
+        number: data.number,
+        url: data.html_url,
+        title: data.title,
+        body: data.body ?? "",
+        headRef: data.head.ref,
+        baseRef: data.base.ref,
+        sameRepo: data.head.repo?.full_name === data.base.repo.full_name,
+        state: data.state,
+      };
+    },
+
+    async replyToReviewComment({ owner, repo }, prNumber, commentId, body) {
+      await octokit.request("POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies", {
+        owner,
+        repo,
+        pull_number: prNumber,
+        comment_id: commentId,
+        body,
+      });
+    },
+
+    async acknowledge({ owner, repo }, { id, isReviewComment }) {
+      const route = isReviewComment
+        ? "POST /repos/{owner}/{repo}/pulls/comments/{comment_id}/reactions"
+        : "POST /repos/{owner}/{repo}/issues/comments/{comment_id}/reactions";
+      await octokit.request(route, { owner, repo, comment_id: id, content: "eyes" });
     },
 
     async createPullRequest({ owner, repo }, pr) {

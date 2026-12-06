@@ -56,12 +56,13 @@ export async function runAgent(options: AgentOptions): Promise<AgentRun> {
 
   for (let i = 1; i <= limits.maxIterations; i++) {
     const request = { model, system: options.system, messages, tools: specs, maxTokens: 16_000 };
-    const response = await trace.span(`llm:${i}`, () => llm.generate(request));
+    const startedAt = new Date();
+    const response = await llm.generate(request);
     usage.inputTokens += response.usage.inputTokens;
     usage.outputTokens += response.usage.outputTokens;
     const stepCost = estimateCostUsd(model, response.usage);
     costUsd = costUsd === undefined || stepCost === undefined ? undefined : costUsd + stepCost;
-    trace.generation(`llm:${i}`, request, response, stepCost);
+    trace.generation(`llm:${i}`, request, response, stepCost, startedAt);
 
     messages.push({ role: "assistant", content: response.text, toolCalls: response.toolCalls, raw: response.raw });
     if (response.toolCalls.length === 0) return result(response.text, "done", i);

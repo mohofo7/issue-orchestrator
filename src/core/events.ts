@@ -30,6 +30,19 @@ export type IssuePilotEvent =
       commentId: number;
       body: string;
       actor: Actor;
+    }
+  | {
+      /** An inline review comment on a pull request's diff. */
+      kind: "review_comment";
+      repo: RepoRef;
+      /** The pull request number. PRs are issues too, so error comments go to the PR. */
+      issueNumber: number;
+      commentId: number;
+      body: string;
+      path: string;
+      line: number | null;
+      diffHunk: string;
+      actor: Actor;
     };
 
 const user = z.object({ login: z.string(), type: z.string() });
@@ -47,6 +60,21 @@ const commentPayload = z.object({
   action: z.literal("created"),
   issue: z.object({ number: z.number(), pull_request: z.unknown().optional() }),
   comment: z.object({ id: z.number(), body: z.string(), user }),
+  repository,
+  sender: user,
+});
+
+const reviewCommentPayload = z.object({
+  action: z.literal("created"),
+  pull_request: z.object({ number: z.number() }),
+  comment: z.object({
+    id: z.number(),
+    body: z.string(),
+    path: z.string(),
+    line: z.number().nullable().optional(),
+    diff_hunk: z.string().optional(),
+    user,
+  }),
   repository,
   sender: user,
 });
@@ -77,6 +105,21 @@ export function toIssuePilotEvent(eventName: string, payload: unknown): IssuePil
       isPullRequest: Boolean(p.data.issue.pull_request),
       commentId: p.data.comment.id,
       body: p.data.comment.body,
+      actor: actor(p.data.comment.user),
+    };
+  }
+  if (eventName === "pull_request_review_comment") {
+    const p = reviewCommentPayload.safeParse(payload);
+    if (!p.success) return null;
+    return {
+      kind: "review_comment",
+      repo: repoRef(p.data.repository),
+      issueNumber: p.data.pull_request.number,
+      commentId: p.data.comment.id,
+      body: p.data.comment.body,
+      path: p.data.comment.path,
+      line: p.data.comment.line ?? null,
+      diffHunk: p.data.comment.diff_hunk ?? "",
       actor: actor(p.data.comment.user),
     };
   }

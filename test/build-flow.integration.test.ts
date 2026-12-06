@@ -55,6 +55,18 @@ function fakeGitHub(comments: Comment[] = [], config: string | null = null) {
       prs.push(pr);
       return { number: 9, url: "https://github.com/acme/demo/pull/9" };
     },
+    getPullRequest: async (_r, n) => ({
+      number: n,
+      url: "u",
+      title: "t",
+      body: "",
+      headRef: `issuepilot/${n}`,
+      baseRef: "main",
+      sameRepo: true,
+      state: "open",
+    }),
+    replyToReviewComment: async () => {},
+    acknowledge: async () => {},
     getToken: async () => "ghs_secret_token",
   };
   return { github, posted, prs };

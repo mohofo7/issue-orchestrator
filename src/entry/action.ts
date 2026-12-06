@@ -23,6 +23,16 @@ const actionsLogger: Logger = {
 async function main(): Promise<void> {
   const apiKey = input("api-key");
   if (apiKey) core.setSecret(apiKey);
+  // The Langfuse tracer reads the standard LANGFUSE_* env vars.
+  for (const [name, env] of [
+    ["langfuse-public-key", "LANGFUSE_PUBLIC_KEY"],
+    ["langfuse-secret-key", "LANGFUSE_SECRET_KEY"],
+    ["langfuse-base-url", "LANGFUSE_BASE_URL"],
+  ] as const) {
+    const value = input(name);
+    if (value) process.env[env] = value;
+  }
+  if (process.env.LANGFUSE_SECRET_KEY) core.setSecret(process.env.LANGFUSE_SECRET_KEY);
 
   const config = appConfigSchema.parse({
     provider: input("provider"),
