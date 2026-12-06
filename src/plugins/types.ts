@@ -7,12 +7,37 @@ import type { IssuePilotEvent } from "../core/events.js";
 import type { RepoConfig } from "../config/repo-config.js";
 import type { GitHubClient } from "../github/client.js";
 import type { Logger } from "../core/logger.js";
+import type { AgentTool } from "../agent/tools.js";
 
 // ---------- LLM providers ----------
 
-export interface ChatMessage {
-  role: "user" | "assistant";
+export interface ToolCall {
+  id: string;
+  name: string;
+  input: unknown;
+}
+
+export interface ToolResult {
+  toolCallId: string;
   content: string;
+  isError: boolean;
+}
+
+/**
+ * Provider-neutral conversation. An assistant message may carry `raw`, the
+ * provider's own message, so the provider can send it back unchanged (Anthropic
+ * needs this for thinking blocks).
+ */
+export type ChatMessage =
+  | { role: "user"; content: string }
+  | { role: "assistant"; content: string; toolCalls?: ToolCall[]; raw?: unknown }
+  | { role: "tool"; results: ToolResult[] };
+
+export interface ToolSpec {
+  name: string;
+  description: string;
+  /** JSON Schema for the tool's input object. */
+  inputSchema: Record<string, unknown>;
 }
 
 export interface LlmRequest {
@@ -20,6 +45,7 @@ export interface LlmRequest {
   system: string;
   messages: ChatMessage[];
   maxTokens: number;
+  tools?: ToolSpec[];
 }
 
 export interface TokenUsage {
@@ -29,9 +55,13 @@ export interface TokenUsage {
 
 export interface LlmResponse {
   text: string;
+  toolCalls: ToolCall[];
   model: string;
   usage: TokenUsage;
-  stopReason: string;
+  /** "end" when the model is done, "tool_use" when it wants tools run, "max_tokens" when cut off. */
+  stopReason: "end" | "tool_use" | "max_tokens" | "other";
+  /** The provider's own assistant message, echoed back in the next request. */
+  raw?: unknown;
 }
 
 export interface LlmProvider {
@@ -73,16 +103,22 @@ export interface ExecResult {
   timedOut: boolean;
 }
 
-/** An isolated checkout of a repository that the agent can work in. */
+/**
+ * An isolated checkout of a repository that the agent can work in.
+ * `exec` takes an argv array and never goes through a shell.
+ */
 export interface Workspace {
   readonly dir: string;
-  exec(command: string, options: { timeoutMs: number }): Promise<ExecResult>;
+  exec(argv: string[], options: { timeoutMs: number; env?: Record<string, string> }): Promise<ExecResult>;
   dispose(): Promise<void>;
 }
 
 export interface SandboxOptions {
+  /** HTTPS clone URL, without credentials. */
   cloneUrl: string;
+  /** Token used only for the clone. It is not stored in the workspace. */
   token: string;
+  /** Branch to check out. */
   ref: string;
 }
 
@@ -101,6 +137,10 @@ export interface CommandContext {
   github: GitHubClient;
   llm: LlmProvider;
   model: string;
+  sandbox: Sandbox;
+  /** Tools the build agent can use: the built-ins plus any added by plugins. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  tools: AgentTool<any>[];
   trace: Trace;
   log: Logger;
 }
@@ -118,6 +158,8 @@ export interface PluginApi {
   addTracer(name: string, factory: TracerFactory): void;
   addSandbox(name: string, factory: SandboxFactory): void;
   addCommand(command: Command): void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  addTool(tool: AgentTool<any>): void;
 }
 
 export interface IssuePilotPlugin {

@@ -44,8 +44,13 @@ async function main(): Promise<void> {
   }
 
   const runtime = await createRuntime(config, actionsLogger);
-  const octokit = new Octokit({ auth: core.getInput("github-token", { required: true }) });
-  await handleEvent(runtime, createGitHubClient(octokit), event);
+  const token = core.getInput("github-token", { required: true });
+  const octokit = new Octokit({ auth: token });
+  await handleEvent(
+    runtime,
+    createGitHubClient(octokit, async () => token),
+    event,
+  );
 }
 
 main().catch((error: unknown) => core.setFailed(error instanceof Error ? error.message : String(error)));

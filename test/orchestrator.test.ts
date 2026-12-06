@@ -5,6 +5,7 @@ import { silentLogger } from "../src/core/logger.js";
 import { handleEvent, type Runtime } from "../src/core/orchestrator.js";
 import type { GitHubClient, Permission } from "../src/github/client.js";
 import type { LlmProvider } from "../src/plugins/types.js";
+import { localSandbox } from "../src/sandbox/local.js";
 import { noopTracer } from "../src/tracing/noop.js";
 
 function fakeGitHub(opts: { permission?: Permission; config?: string | null } = {}) {
@@ -17,7 +18,11 @@ function fakeGitHub(opts: { permission?: Permission; config?: string | null } = 
       return { id: comments.length, url: "u" };
     },
     getPermission: async () => opts.permission ?? "write",
-    getDefaultBranch: async () => "main",
+    getRepoInfo: async () => ({ defaultBranch: "main", cloneUrl: "https://example.test/acme/demo.git" }),
+    listComments: async () => [],
+    findPullRequest: async () => null,
+    createPullRequest: async () => ({ number: 1, url: "u" }),
+    getToken: async () => "token",
     listFiles: async () => [...Object.keys(files), ".env"],
     getFile: async (_r, path) => (path === ".github/issuepilot.yml" ? (opts.config ?? null) : (files[path] ?? null)),
   };
@@ -28,14 +33,23 @@ const fakeLlm = (text = "## Goal\nFix it."): LlmProvider => ({
   name: "fake",
   generate: vi.fn(async (req) => ({
     text,
+    toolCalls: [],
     model: req.model,
-    stopReason: "end_turn",
+    stopReason: "end" as const,
     usage: { inputTokens: 1000, outputTokens: 200 },
   })),
 });
 
 function runtime(llm: LlmProvider = fakeLlm()): Runtime {
-  return { commands: [specCommand], llm, defaultModel: "claude-sonnet-5-5", tracer: noopTracer, log: silentLogger };
+  return {
+    commands: [specCommand],
+    llm,
+    defaultModel: "claude-sonnet-5-5",
+    tracer: noopTracer,
+    sandbox: localSandbox,
+    tools: [],
+    log: silentLogger,
+  };
 }
 
 const labeled = (label = "ai:spec", isBot = false): IssuePilotEvent => ({
@@ -58,7 +72,8 @@ describe("handleEvent", () => {
     expect(comments[0]).toContain("`/approve`");
     expect(comments[0]).toContain("~$0.0040"); // 1000 in * $2/M + 200 out * $10/M
 
-    const prompt = vi.mocked(llm.generate).mock.calls[0]![0].messages[0]!.content;
+    const first = vi.mocked(llm.generate).mock.calls[0]![0].messages[0]!;
+    const prompt = first.role === "user" ? first.content : "";
     expect(prompt).toContain('<file path="src/login.ts">');
     expect(prompt).not.toContain(".env");
   });
@@ -72,7 +87,11 @@ describe("handleEvent", () => {
   });
 
   it("ignores users without write access and bots", async () => {
-    for (const [permission, isBot] of [["read", false], ["none", false], ["admin", true]] as const) {
+    for (const [permission, isBot] of [
+      ["read", false],
+      ["none", false],
+      ["admin", true],
+    ] as const) {
       const { github, comments } = fakeGitHub({ permission });
       const llm = fakeLlm();
       await handleEvent(runtime(llm), github, labeled("ai:spec", isBot));

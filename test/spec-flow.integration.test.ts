@@ -12,6 +12,7 @@ import { silentLogger } from "../src/core/logger.js";
 import { handleEvent } from "../src/core/orchestrator.js";
 import { createGitHubClient } from "../src/github/client.js";
 import { createAnthropicProvider } from "../src/llm/anthropic.js";
+import { localSandbox } from "../src/sandbox/local.js";
 import { noopTracer } from "../src/tracing/noop.js";
 
 const b64 = (s: string) => Buffer.from(s).toString("base64");
@@ -53,17 +54,25 @@ beforeAll(async () => {
       });
     }
     if (route === "GET /repos/acme/demo/issues/12") {
-      return send(200, { number: 12, title: "Make greet polite", body: "greet should say Hello", user: { login: "dana" } });
+      return send(200, {
+        number: 12,
+        title: "Make greet polite",
+        body: "greet should say Hello",
+        user: { login: "dana" },
+      });
     }
     if (route === "GET /repos/acme/demo/collaborators/dana/permission") return send(200, { permission: "admin" });
-    if (route === "GET /repos/acme/demo") return send(200, { default_branch: "main" });
+    if (route === "GET /repos/acme/demo")
+      return send(200, { default_branch: "main", clone_url: "https://example.test/acme/demo.git" });
     if (route === "GET /repos/acme/demo/git/trees/main") {
       return send(200, { tree: Object.keys(files).map((path) => ({ path, type: "blob" })) });
     }
     const contents = url.pathname.match(/^\/repos\/acme\/demo\/contents\/(.+)$/);
     if (req.method === "GET" && contents) {
       const content = files[decodeURIComponent(contents[1]!)];
-      return content === undefined ? send(404, { message: "Not Found" }) : send(200, { type: "file", content: b64(content) });
+      return content === undefined
+        ? send(404, { message: "Not Found" })
+        : send(200, { type: "file", content: b64(content) });
     }
     if (route === "POST /repos/acme/demo/issues/12/comments") {
       postedComments.push(JSON.parse(await readBody(req)).body);
@@ -87,10 +96,18 @@ it("turns a labeled issue into a spec comment", async () => {
   });
   expect(event).not.toBeNull();
 
-  const github = createGitHubClient(new Octokit({ auth: "test-token", baseUrl }));
+  const github = createGitHubClient(new Octokit({ auth: "test-token", baseUrl }), async () => "test-token");
   const llm = createAnthropicProvider({ apiKey: "test-key", baseUrl });
   await handleEvent(
-    { commands: [specCommand], llm, defaultModel: "claude-sonnet-5-5", tracer: noopTracer, log: silentLogger },
+    {
+      commands: [specCommand],
+      llm,
+      defaultModel: "claude-sonnet-5-5",
+      tracer: noopTracer,
+      sandbox: localSandbox,
+      tools: [],
+      log: silentLogger,
+    },
     github,
     event!,
   );

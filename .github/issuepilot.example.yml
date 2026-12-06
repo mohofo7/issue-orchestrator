@@ -3,6 +3,7 @@ model: claude-sonnet-5-5
 triggers:
   specLabel: ai:spec
   buildLabel: ai:build
+# Exact commands the agent may run. No shell: pipes, && and env vars don't work.
 allowedCommands:
   - npm test
   - npm run lint

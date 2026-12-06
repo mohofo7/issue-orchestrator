@@ -37,7 +37,8 @@ async function main(): Promise<void> {
     const event = toIssuePilotEvent(name, payload);
     if (!event) return;
     // Answer GitHub right away and work in the background: webhooks time out after 10s.
-    void handleEvent(runtime, createGitHubClient(octokit), event);
+    const getToken = async () => ((await octokit.auth({ type: "installation" })) as { token: string }).token;
+    void handleEvent(runtime, createGitHubClient(octokit, getToken), event);
   });
   app.webhooks.onError((error) => log.error("webhook error", { error: error.message }));
 

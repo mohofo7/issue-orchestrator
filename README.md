@@ -2,12 +2,12 @@
 
 An open-source AI coding teammate for GitHub. Add a label to an issue and IssuePilot writes a spec. Approve it and IssuePilot opens a draft PR. Every run is traced.
 
-> **Status: early development.** The spec flow works today. The build flow, `/fix`, tracing, deploy guides and the dashboard are coming next.
+> **Status: early development.** The spec and build flows work today. `/fix`, tracing, deploy guides and the dashboard are coming next.
 
 ## How it works
 
 1. Add the `ai:spec` label to an issue. IssuePilot reads the issue and the relevant files, then comments with a spec: goal, approach, files to change, acceptance criteria and risks.
-2. *(coming)* Comment `/approve` or add `ai:build`. IssuePilot works in an isolated checkout, runs your allowed test and lint commands, and opens a **draft** PR.
+2. Comment `/approve` or add `ai:build`. IssuePilot clones the repo into a fresh temp folder, lets an agent read, edit and search the code and run your allowed commands, then pushes to `issuepilot/<issue-number>` and opens a **draft** PR with a summary and the results of your allowed commands.
 3. *(coming)* Start a PR review comment with `/fix` and IssuePilot updates the branch.
 
 Only people with write access to the repo can trigger it. It never pushes to the default branch.
@@ -66,9 +66,20 @@ Point your GitHub App's webhook URL at `https://<your-host>/api/github/webhooks`
 
 Add `.github/issuepilot.yml` to the target repo. Every field is optional and has a safe default; see [the example](.github/issuepilot.example.yml). Unknown keys are rejected, so typos show up as an error comment instead of being ignored. Secret files such as `.env` and `*.pem` are never read, whatever the config says.
 
+## Safety
+
+- Only users with write access can trigger IssuePilot, and bots are ignored.
+- It only pushes to `issuepilot/<issue-number>`, never force-pushes, and only opens draft PRs.
+- Each run has hard limits on iterations, tokens and cost (`maxIterations`, `maxTokensPerRun`, `maxCostUsd`).
+- The agent's file tools can't leave the checkout (no `..`, absolute paths or symlinks out), and can't touch `.git`, `.env*`, `*.pem` or your `ignorePaths`. Such files are also never committed.
+- Commands must match an entry in `allowedCommands` exactly. They run without a shell, with a timeout, and with a clean environment that holds none of IssuePilot's secrets.
+- The git token is passed per command and never written into the checkout.
+- The built-in `local` sandbox runs commands on the host, with network access. For untrusted repos, use a container sandbox plugin.
+- In Action mode, pushes made with `GITHUB_TOKEN` don't start other workflows, so CI won't run on the draft PR until someone pushes to it. A GitHub App or a personal token avoids this.
+
 ## Plugins
 
-Every moving part is a small interface: LLM providers, tracers, sandboxes and commands (see [`src/plugins/types.ts`](src/plugins/types.ts)). A plugin is an npm package that exports:
+Every moving part is a small interface: LLM providers, tracers, sandboxes, agent tools and commands (see [`src/plugins/types.ts`](src/plugins/types.ts)). A plugin is an npm package that exports:
 
 ```ts
 import type { IssuePilotPlugin } from "issuepilot";
@@ -89,6 +100,8 @@ Enable it with `ISSUEPILOT_PLUGINS=my-plugin` (server) or the `plugins` input (A
 webhook server ─┐
                 ├─> toIssuePilotEvent ─> orchestrator ─> command (spec, build, fix...) ─> LLM provider / GitHub client / sandbox
 GitHub Action ──┘                         (config, permission check, tracing, errors)
+
+build command ─> sandbox workspace ─> agent loop (LLM ⇄ tools, with limits) ─> commit ─> push ─> draft PR
 ```
 
 ## Development
