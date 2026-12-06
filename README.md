@@ -22,7 +22,7 @@ Only people with write access to the repo can trigger it. It never pushes to the
 
 Both modes share the same core, so they behave the same way.
 
-### Action mode (quickest)
+### Action mode (quickest, available from the first release)
 
 ```yaml
 # .github/workflows/issuepilot.yml
@@ -40,7 +40,7 @@ jobs:
   issuepilot:
     runs-on: ubuntu-latest
     steps:
-      - uses: mohofo7/issue-pilot@main # a tagged release will replace @main
+      - uses: mohofo7/issue-pilot@v0 # published with the first release
         with:
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
