@@ -1,0 +1,8 @@
+node_modules
+dist
+action-dist
+coverage
+.git
+.env
+*.pem
+test
