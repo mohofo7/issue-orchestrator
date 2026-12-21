@@ -94,14 +94,31 @@ export const buildCommand: Command = {
     const pr =
       (await github.findPullRequest(repo, branch)) ??
       (await trace.span("open_pull_request", () =>
-        github.createPullRequest(repo, {
-          title: `IssuePilot: ${issue.title}`,
-          body,
-          head: branch,
-          base: info.defaultBranch,
-          draft: true,
-        }),
+        github
+          .createPullRequest(repo, {
+            title: `IssuePilot: ${issue.title}`,
+            body,
+            head: branch,
+            base: info.defaultBranch,
+            draft: true,
+          })
+          .catch((error: unknown) => {
+            throw explainPullRequestError(error, branch);
+          }),
       ));
     await github.createComment(repo, issueNumber, `Opened draft PR #${pr.number}: ${pr.url}\n\n${footer}`);
   },
 };
+
+/** GitHub Actions can't open PRs until the repo allows it; say how to fix that instead of only echoing the API error. */
+export function explainPullRequestError(error: unknown, branch: string): unknown {
+  if (!(error instanceof Error) || !/not permitted to create or approve pull requests/i.test(error.message))
+    return error;
+  return new Error(
+    [
+      "GitHub Actions isn't allowed to open pull requests in this repository.",
+      'Turn on Settings → Actions → General → Workflow permissions → "Allow GitHub Actions to create and approve pull requests".',
+      `The changes are already pushed to \`${branch}\`: open a PR from it, or delete the branch and comment \`/approve\` again.`,
+    ].join(" "),
+  );
+}

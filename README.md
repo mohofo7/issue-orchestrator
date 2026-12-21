@@ -43,7 +43,8 @@ Only people with write access to the repo can trigger it. Every comment ends wit
 No server needed. IssuePilot runs on your repo's own Actions runners.
 
 1. Add your model API key as a repository secret, for example `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions).
-2. Add `.github/workflows/issuepilot.yml`:
+2. Let Actions open pull requests: Settings → Actions → General → Workflow permissions → tick **Allow GitHub Actions to create and approve pull requests**. Without it, builds push their branch but can't open the draft PR.
+3. Add `.github/workflows/issuepilot.yml`:
 
 ```yaml
 name: IssuePilot
@@ -79,7 +80,7 @@ jobs:
           # langfuse-secret-key: ${{ secrets.LANGFUSE_SECRET_KEY }}
 ```
 
-3. Create the labels `ai:spec` and `ai:build`, then add `ai:spec` to an issue.
+4. Create the labels `ai:spec` and `ai:build`, then add `ai:spec` to an issue.
 
 In Action mode, comments and PRs come from `github-actions[bot]`. Pushes made with the workflow's `GITHUB_TOKEN` don't start other workflows, so your CI won't run on the draft PR until someone pushes to it. Use a GitHub App (below) if you want CI to run on IssuePilot's PRs automatically.
 

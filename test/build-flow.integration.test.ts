@@ -170,3 +170,17 @@ it("ignores /approve on pull requests and in the middle of a comment", async () 
   await handleEvent(rt, github, { ...approve, body: "I'd /approve this later" });
   expect(posted).toEqual([]);
 });
+
+it("explains how to let GitHub Actions open PRs", async () => {
+  const { github, posted } = fakeGitHub();
+  github.createPullRequest = async () => {
+    throw new Error("GitHub Actions is not permitted to create or approve pull requests.");
+  };
+  const { rt } = runtime([
+    { toolCalls: [{ name: "write_file", input: { path: "greet.js", content: "export const greet = () => 1;\n" } }] },
+    { text: "done" },
+  ]);
+  await handleEvent(rt, github, approve);
+  expect(posted.at(-1)).toContain("Allow GitHub Actions to create and approve pull requests");
+  expect(posted.at(-1)).toContain("`issuepilot/4`");
+});
