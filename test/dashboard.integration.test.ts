@@ -32,7 +32,7 @@ beforeEach(async () => {
   };
   github = await startFakeGitHub(repos);
   mcp = await startMcpServer("docs-token");
-  settings = new Settings(createSqliteStore("sqlite::memory:"), "a-test-secret-that-is-32-chars-long");
+  settings = new Settings(await createSqliteStore("sqlite::memory:"), "a-test-secret-that-is-32-chars-long");
   log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const runtime: Runtime = {
     commands: [],

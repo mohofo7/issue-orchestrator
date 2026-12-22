@@ -1,10 +1,11 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import type { SettingsRecord, SettingsStore } from "../plugins/types.js";
 
 /** Opens `sqlite:<path>`, creating the file and its folder when needed. `sqlite::memory:` works for tests. */
-export function createSqliteStore(url: string): SettingsStore {
+export async function createSqliteStore(url: string): Promise<SettingsStore> {
+  // Imported here because a top-level import would load it, and print its warning, in the bundled Action too.
+  const { DatabaseSync } = await import("node:sqlite");
   const path = url.replace(/^sqlite:(\/\/(?=\/))?/, "");
   if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);

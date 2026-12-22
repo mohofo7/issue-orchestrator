@@ -42,17 +42,17 @@ describe.each(stores)("%s store", (_name, open) => {
 
 it("keeps sqlite data after a restart", async () => {
   const url = `sqlite:${await mkdtemp(join(tmpdir(), "io-settings-"))}/io.db`;
-  const first = createSqliteStore(url);
+  const first = await createSqliteStore(url);
   await first.set("t", "k", "1", "dana");
   await first.close();
-  expect(await createSqliteStore(url).list("t")).toHaveLength(1);
+  expect(await (await createSqliteStore(url)).list("t")).toHaveLength(1);
 });
 
 describe("Settings", () => {
   let store: SettingsStore;
   let settings: Settings;
-  beforeEach(() => {
-    store = createSqliteStore("sqlite::memory:");
+  beforeEach(async () => {
+    store = await createSqliteStore("sqlite::memory:");
     settings = new Settings(store, secret);
   });
 

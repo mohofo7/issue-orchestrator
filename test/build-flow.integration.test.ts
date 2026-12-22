@@ -191,7 +191,7 @@ it("explains how to let GitHub Actions open PRs", async () => {
 it("gives the agent the repo's skills and its allowed MCP tools", async () => {
   const mcp = await startMcpServer("docs-token");
   try {
-    const settings = new Settings(createSqliteStore("sqlite::memory:"), "a-test-secret-that-is-32-chars-long");
+    const settings = new Settings(await createSqliteStore("sqlite::memory:"), "a-test-secret-that-is-32-chars-long");
     await settings.saveSkill(
       repoScope(99),
       { name: "greetings", description: "When changing greetings", body: "Always say Ahoy." },
