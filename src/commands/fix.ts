@@ -1,5 +1,5 @@
 import { NO_CHECKS_NOTE, runAgentSession, STOP_NOTES } from "../core/agent-session.js";
-import type { IssuePilotEvent } from "../core/events.js";
+import type { IssueOrchestratorEvent } from "../core/events.js";
 import type { Command } from "../plugins/types.js";
 import { fixTaskPrompt } from "../prompts/build.js";
 import { BRANCH_PREFIX } from "./build.js";
@@ -11,15 +11,15 @@ export function parseFixRequest(body: string): string | null {
 }
 
 function isFixEvent(
-  event: IssuePilotEvent,
-): event is Extract<IssuePilotEvent, { kind: "review_comment" | "issue_comment" }> {
+  event: IssueOrchestratorEvent,
+): event is Extract<IssueOrchestratorEvent, { kind: "review_comment" | "issue_comment" }> {
   if (event.kind === "review_comment") return parseFixRequest(event.body) !== null;
   return event.kind === "issue_comment" && event.isPullRequest && parseFixRequest(event.body) !== null;
 }
 
 /**
  * A review comment (inline or in the PR conversation) starting with `/fix` on
- * one of IssuePilot's own PRs: update its branch and reply.
+ * one of IssueOrchestrator's own PRs: update its branch and reply.
  */
 export const fixCommand: Command = {
   name: "fix",
@@ -38,7 +38,7 @@ export const fixCommand: Command = {
 
     const pr = await trace.span("read_pull_request", () => github.getPullRequest(repo, prNumber));
     if (!pr.headRef.startsWith(BRANCH_PREFIX) || !pr.sameRepo || pr.state !== "open") {
-      await reply("`/fix` only works on open pull requests that IssuePilot opened.");
+      await reply("`/fix` only works on open pull requests that IssueOrchestrator opened.");
       return;
     }
     await github.acknowledge(repo, { id: event.commentId, isReviewComment }).catch(() => undefined);
@@ -54,7 +54,7 @@ export const fixCommand: Command = {
         allowedCommands: config.allowedCommands,
         extraInstructions: config.prompts.build,
       }),
-      commitTitle: `IssuePilot: address review on #${prNumber}`,
+      commitTitle: `IssueOrchestrator: address review on #${prNumber}`,
     });
     const { run, footer } = result;
 

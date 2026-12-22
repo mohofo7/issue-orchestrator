@@ -12,7 +12,7 @@ async function run(
   limits = { maxIterations: 10, maxTokens: 1_000_000, maxCostUsd: 5 },
   model = "claude-sonnet-5-5",
 ) {
-  const dir = await mkdtemp(`${tmpdir()}/issuepilot-loop-`);
+  const dir = await mkdtemp(`${tmpdir()}/issueorchestrator-loop-`);
   const toolContext: ToolContext = {
     workspace: {
       dir,

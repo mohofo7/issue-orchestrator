@@ -10,16 +10,16 @@ describe("appConfigFromEnv", () => {
 
   it("supports OpenAI-compatible endpoints and requires a model for them", () => {
     const config = appConfigFromEnv({
-      ISSUEPILOT_PROVIDER: "openai",
-      ISSUEPILOT_BASE_URL: "http://localhost:11434/v1",
+      ISSUEORCHESTRATOR_PROVIDER: "openai",
+      ISSUEORCHESTRATOR_BASE_URL: "http://localhost:11434/v1",
       ANTHROPIC_API_KEY: "should-not-be-used",
     });
     expect(config.apiKey).toBeUndefined();
     expect(config.baseUrl).toBe("http://localhost:11434/v1");
-    expect(() => defaultModel(config)).toThrow(/ISSUEPILOT_MODEL/);
+    expect(() => defaultModel(config)).toThrow(/ISSUEORCHESTRATOR_MODEL/);
   });
 
   it("splits the plugin list", () => {
-    expect(appConfigFromEnv({ ISSUEPILOT_PLUGINS: " a, b ,,c" }).plugins).toEqual(["a", "b", "c"]);
+    expect(appConfigFromEnv({ ISSUEORCHESTRATOR_PLUGINS: " a, b ,,c" }).plugins).toEqual(["a", "b", "c"]);
   });
 });

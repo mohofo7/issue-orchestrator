@@ -3,7 +3,7 @@ import type { GitHubClient } from "../github/client.js";
 import type { AgentTool } from "../agent/tools.js";
 import type { Command, LlmProvider, Sandbox, Tracer } from "../plugins/types.js";
 import { formatError } from "./comments.js";
-import type { IssuePilotEvent } from "./events.js";
+import type { IssueOrchestratorEvent } from "./events.js";
 import type { Logger } from "./logger.js";
 
 export interface Runtime {
@@ -17,15 +17,19 @@ export interface Runtime {
   log: Logger;
 }
 
-/** Only people who can push to the repo may trigger IssuePilot. */
-export async function canTrigger(github: GitHubClient, event: IssuePilotEvent): Promise<boolean> {
+/** Only people who can push to the repo may trigger IssueOrchestrator. */
+export async function canTrigger(github: GitHubClient, event: IssueOrchestratorEvent): Promise<boolean> {
   if (event.actor.isBot) return false;
   const permission = await github.getPermission(event.repo, event.actor.login);
   return permission === "admin" || permission === "write";
 }
 
 /** Routes one event to the command that handles it. Never throws. */
-export async function handleEvent(runtime: Runtime, github: GitHubClient, event: IssuePilotEvent): Promise<void> {
+export async function handleEvent(
+  runtime: Runtime,
+  github: GitHubClient,
+  event: IssueOrchestratorEvent,
+): Promise<void> {
   const { log } = runtime;
   const where = { repo: `${event.repo.owner}/${event.repo.repo}`, issue: event.issueNumber, kind: event.kind };
 
@@ -53,7 +57,7 @@ export async function handleEvent(runtime: Runtime, github: GitHubClient, event:
     }
 
     const model = config.model ?? runtime.defaultModel;
-    const trace = await runtime.tracer.startTrace(`issuepilot.${command.name}`, { ...where, model });
+    const trace = await runtime.tracer.startTrace(`issueorchestrator.${command.name}`, { ...where, model });
     log.info("running command", { ...where, command: command.name, model });
     try {
       await command.run({

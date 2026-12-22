@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 import { App } from "@octokit/app";
 import { Octokit } from "@octokit/core";
 import { createNodeMiddleware } from "@octokit/webhooks";
-import { toIssuePilotEvent } from "./core/events.js";
+import { toIssueOrchestratorEvent } from "./core/events.js";
 import { handleEvent, type Runtime } from "./core/orchestrator.js";
 import { createGitHubClient } from "./github/client.js";
 
@@ -20,7 +20,7 @@ export interface ServerOptions {
  * The webhook server: GET /healthz, and POST /api/github/webhooks for GitHub App
  * events. @octokit/webhooks checks each delivery's signature before any handler runs.
  */
-export function createIssuePilotServer(runtime: Runtime, options: ServerOptions): Server {
+export function createIssueOrchestratorServer(runtime: Runtime, options: ServerOptions): Server {
   const app = new App({
     appId: options.appId,
     privateKey: options.privateKey,
@@ -31,7 +31,7 @@ export function createIssuePilotServer(runtime: Runtime, options: ServerOptions)
   app.webhooks.on(
     ["issues.labeled", "issue_comment.created", "pull_request_review_comment.created"],
     ({ octokit, name, payload }) => {
-      const event = toIssuePilotEvent(name, payload);
+      const event = toIssueOrchestratorEvent(name, payload);
       if (!event) return;
       const getToken = async () => ((await octokit.auth({ type: "installation" })) as { token: string }).token;
       // Answer GitHub right away and work in the background: webhooks time out after 10s.

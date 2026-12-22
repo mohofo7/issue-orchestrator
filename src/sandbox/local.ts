@@ -30,7 +30,7 @@ export function sandboxEnv(home: string, extra: Record<string, string> = {}): Re
 export const localSandbox: Sandbox = {
   name: "local",
   async createWorkspace({ cloneUrl, token, ref }: SandboxOptions): Promise<Workspace> {
-    const root = await mkdtemp(join(tmpdir(), "issuepilot-"));
+    const root = await mkdtemp(join(tmpdir(), "issueorchestrator-"));
     const dir = join(root, "repo");
     const home = join(root, "home");
     const env = sandboxEnv(home);

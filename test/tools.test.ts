@@ -12,7 +12,7 @@ let ctx: ToolContext;
 let dir: string;
 
 beforeEach(async () => {
-  const root = await mkdtemp(join(tmpdir(), "issuepilot-test-"));
+  const root = await mkdtemp(join(tmpdir(), "issueorchestrator-test-"));
   dir = join(root, "repo");
   await mkdir(join(dir, "src"), { recursive: true });
   await mkdir(join(dir, "node_modules/lib"), { recursive: true });
@@ -72,9 +72,9 @@ describe("agent tools", () => {
   });
 
   it("does not pass the server's env to commands", async () => {
-    process.env.ISSUEPILOT_TEST_SECRET = "leak";
+    process.env.ISSUEORCHESTRATOR_TEST_SECRET = "leak";
     const result = await runProcess(["env"], dir, { timeoutMs: 5000, env: sandboxEnv(dir) });
-    delete process.env.ISSUEPILOT_TEST_SECRET;
+    delete process.env.ISSUEORCHESTRATOR_TEST_SECRET;
     expect(result.stdout).not.toContain("leak");
   });
 });

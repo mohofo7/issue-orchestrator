@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { appConfigFromEnv } from "../config/app-config.js";
 import { consoleLogger as log } from "../core/logger.js";
 import { createRuntime } from "../runtime.js";
-import { createIssuePilotServer, WEBHOOK_PATH } from "../server.js";
+import { createIssueOrchestratorServer, WEBHOOK_PATH } from "../server.js";
 
 function requireEnv(name: string): string {
   const value = process.env[name]?.trim();
@@ -22,14 +22,14 @@ function readPrivateKey(value: string): string {
 
 async function main(): Promise<void> {
   const runtime = await createRuntime(appConfigFromEnv(), log);
-  const server = createIssuePilotServer(runtime, {
+  const server = createIssueOrchestratorServer(runtime, {
     appId: requireEnv("GITHUB_APP_ID"),
     privateKey: readPrivateKey(requireEnv("GITHUB_PRIVATE_KEY")),
     webhookSecret: requireEnv("GITHUB_WEBHOOK_SECRET"),
     apiBaseUrl: process.env.GITHUB_API_URL?.trim() || undefined,
   });
   const port = Number(process.env.PORT ?? 3000);
-  server.listen(port, () => log.info("IssuePilot listening", { port, webhookPath: WEBHOOK_PATH }));
+  server.listen(port, () => log.info("IssueOrchestrator listening", { port, webhookPath: WEBHOOK_PATH }));
 }
 
 main().catch((error: unknown) => {

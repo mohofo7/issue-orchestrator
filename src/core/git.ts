@@ -2,7 +2,7 @@ import { gitAuthArgs } from "../sandbox/local.js";
 import type { Workspace } from "../plugins/types.js";
 
 const GIT_TIMEOUT_MS = 120_000;
-const AUTHOR = ["-c", "user.name=IssuePilot", "-c", "user.email=issuepilot@users.noreply.github.com"];
+const AUTHOR = ["-c", "user.name=IssueOrchestrator", "-c", "user.email=issueorchestrator@users.noreply.github.com"];
 
 async function git(ws: Workspace, args: string[], secret?: string): Promise<string> {
   const result = await ws.exec(["git", ...args], { timeoutMs: GIT_TIMEOUT_MS });

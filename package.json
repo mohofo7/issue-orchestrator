@@ -1,5 +1,5 @@
 {
-  "name": "issuepilot",
+  "name": "issueorchestrator",
   "version": "0.1.0",
   "description": "An open-source GitHub App that acts as an AI coding teammate: issues become specs and draft PRs.",
   "license": "MIT",

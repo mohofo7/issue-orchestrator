@@ -39,7 +39,7 @@ export const specCommand: Command = {
     });
     const body = [
       SPEC_MARKER,
-      "### 🧭 IssuePilot spec",
+      "### 🧭 IssueOrchestrator spec",
       "",
       response.text,
       "",

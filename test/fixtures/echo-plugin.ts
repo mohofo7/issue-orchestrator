@@ -1,6 +1,6 @@
-import type { IssuePilotPlugin } from "../../src/plugins/types.js";
+import type { IssueOrchestratorPlugin } from "../../src/plugins/types.js";
 
-const plugin: IssuePilotPlugin = {
+const plugin: IssueOrchestratorPlugin = {
   name: "echo",
   setup(api) {
     api.addProvider("echo", () => ({

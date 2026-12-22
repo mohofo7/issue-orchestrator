@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import * as core from "@actions/core";
 import { Octokit } from "@octokit/core";
 import { appConfigSchema, splitList } from "../config/app-config.js";
-import { toIssuePilotEvent } from "../core/events.js";
+import { toIssueOrchestratorEvent } from "../core/events.js";
 import type { Logger } from "../core/logger.js";
 import { handleEvent } from "../core/orchestrator.js";
 import { createGitHubClient } from "../github/client.js";
@@ -47,7 +47,7 @@ async function main(): Promise<void> {
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
   const eventPath = process.env.GITHUB_EVENT_PATH;
   const payload: unknown = eventPath ? JSON.parse(readFileSync(eventPath, "utf8")) : {};
-  const event = toIssuePilotEvent(eventName, payload);
+  const event = toIssueOrchestratorEvent(eventName, payload);
   if (!event) {
     core.info(`Nothing to do for "${eventName}" events.`);
     return;

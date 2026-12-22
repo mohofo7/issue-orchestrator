@@ -1,9 +1,9 @@
 /**
- * Extension points. Every pluggable part of IssuePilot is one of these small
+ * Extension points. Every pluggable part of IssueOrchestrator is one of these small
  * interfaces. Built-ins implement them, and so can any npm package listed in
- * ISSUEPILOT_PLUGINS (see ./registry.ts).
+ * ISSUEORCHESTRATOR_PLUGINS (see ./registry.ts).
  */
-import type { IssuePilotEvent } from "../core/events.js";
+import type { IssueOrchestratorEvent } from "../core/events.js";
 import type { RepoConfig } from "../config/repo-config.js";
 import type { GitHubClient } from "../github/client.js";
 import type { Logger } from "../core/logger.js";
@@ -136,10 +136,10 @@ export interface Sandbox {
 
 export type SandboxFactory = () => Sandbox;
 
-// ---------- Commands (what triggers IssuePilot) ----------
+// ---------- Commands (what triggers IssueOrchestrator) ----------
 
 export interface CommandContext {
-  event: IssuePilotEvent;
+  event: IssueOrchestratorEvent;
   config: RepoConfig;
   github: GitHubClient;
   llm: LlmProvider;
@@ -154,7 +154,7 @@ export interface CommandContext {
 
 export interface Command {
   readonly name: string;
-  matches(event: IssuePilotEvent, config: RepoConfig): boolean;
+  matches(event: IssueOrchestratorEvent, config: RepoConfig): boolean;
   run(ctx: CommandContext): Promise<void>;
 }
 
@@ -169,7 +169,7 @@ export interface PluginApi {
   addTool(tool: AgentTool<any>): void;
 }
 
-export interface IssuePilotPlugin {
+export interface IssueOrchestratorPlugin {
   name: string;
   setup(api: PluginApi): void | Promise<void>;
 }

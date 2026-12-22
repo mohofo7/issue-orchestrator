@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { toIssuePilotEvent } from "../src/core/events.js";
+import { toIssueOrchestratorEvent } from "../src/core/events.js";
 
 const repository = { name: "demo", owner: { login: "acme" } };
 const sender = { login: "dana", type: "User" };
 
-describe("toIssuePilotEvent", () => {
+describe("toIssueOrchestratorEvent", () => {
   it("maps an issue label event", () => {
-    const event = toIssuePilotEvent("issues", {
+    const event = toIssueOrchestratorEvent("issues", {
       action: "labeled",
       issue: { number: 7 },
       label: { name: "ai:spec" },
@@ -25,13 +25,13 @@ describe("toIssuePilotEvent", () => {
   it("ignores labels on pull requests and other actions", () => {
     const base = { issue: { number: 7 }, label: { name: "x" }, repository, sender };
     expect(
-      toIssuePilotEvent("issues", { ...base, action: "labeled", issue: { number: 7, pull_request: {} } }),
+      toIssueOrchestratorEvent("issues", { ...base, action: "labeled", issue: { number: 7, pull_request: {} } }),
     ).toBeNull();
-    expect(toIssuePilotEvent("issues", { ...base, action: "opened" })).toBeNull();
+    expect(toIssueOrchestratorEvent("issues", { ...base, action: "opened" })).toBeNull();
   });
 
   it("maps comments and flags bots", () => {
-    const event = toIssuePilotEvent("issue_comment", {
+    const event = toIssueOrchestratorEvent("issue_comment", {
       action: "created",
       issue: { number: 3, pull_request: { url: "x" } },
       comment: { id: 99, body: "/approve", user: { login: "ci", type: "Bot" } },
@@ -47,14 +47,14 @@ describe("toIssuePilotEvent", () => {
   });
 
   it("returns null for unknown events and malformed payloads", () => {
-    expect(toIssuePilotEvent("push", {})).toBeNull();
-    expect(toIssuePilotEvent("issues", { action: "labeled" })).toBeNull();
+    expect(toIssueOrchestratorEvent("push", {})).toBeNull();
+    expect(toIssueOrchestratorEvent("issues", { action: "labeled" })).toBeNull();
   });
 });
 
 describe("review comments", () => {
   it("maps an inline review comment on a pull request", () => {
-    const event = toIssuePilotEvent("pull_request_review_comment", {
+    const event = toIssueOrchestratorEvent("pull_request_review_comment", {
       action: "created",
       pull_request: { number: 8 },
       comment: { id: 3, body: "/fix x", path: "a.ts", line: 4, diff_hunk: "@@", user: { login: "dana", type: "User" } },

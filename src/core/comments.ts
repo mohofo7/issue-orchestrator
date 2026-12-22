@@ -1,7 +1,7 @@
 import type { TokenUsage } from "../plugins/types.js";
 
-/** Hidden markers let later steps find IssuePilot's own comments. */
-export const SPEC_MARKER = "<!-- issuepilot:spec -->";
+/** Hidden markers let later steps find IssueOrchestrator's own comments. */
+export const SPEC_MARKER = "<!-- issueorchestrator:spec -->";
 
 export interface RunStats {
   model: string;
@@ -19,13 +19,13 @@ export function formatFooter(stats: RunStats): string {
     `${(stats.durationMs / 1000).toFixed(1)}s`,
     stats.traceUrl ? `[trace](${stats.traceUrl})` : undefined,
   ].filter(Boolean);
-  return `<sub>IssuePilot · ${parts.join(" · ")}</sub>`;
+  return `<sub>IssueOrchestrator · ${parts.join(" · ")}</sub>`;
 }
 
 export function formatError(what: string, error: unknown, traceUrl?: string): string {
   const message = error instanceof Error ? error.message : String(error);
   return [
-    `IssuePilot couldn't ${what}.`,
+    `IssueOrchestrator couldn't ${what}.`,
     "",
     "```",
     message.slice(0, 1000),

@@ -1,6 +1,6 @@
 import type { Issue } from "../github/client.js";
 
-export const BUILD_SYSTEM_PROMPT = `You are IssuePilot, an AI teammate that implements GitHub issues in a checked-out repository.
+export const BUILD_SYSTEM_PROMPT = `You are IssueOrchestrator, an AI teammate that implements GitHub issues in a checked-out repository.
 
 Work like a careful senior engineer:
 - Explore before you edit: list files, search, and read the code you will change.

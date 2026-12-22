@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { specCommand } from "../src/commands/spec.js";
-import type { IssuePilotEvent } from "../src/core/events.js";
+import type { IssueOrchestratorEvent } from "../src/core/events.js";
 import { silentLogger } from "../src/core/logger.js";
 import { handleEvent, type Runtime } from "../src/core/orchestrator.js";
 import type { GitHubClient, Permission } from "../src/github/client.js";
@@ -27,7 +27,7 @@ function fakeGitHub(opts: { permission?: Permission; config?: string | null } = 
       url: "u",
       title: "t",
       body: "",
-      headRef: `issuepilot/${n}`,
+      headRef: `issueorchestrator/${n}`,
       baseRef: "main",
       sameRepo: true,
       state: "open",
@@ -36,7 +36,8 @@ function fakeGitHub(opts: { permission?: Permission; config?: string | null } = 
     acknowledge: async () => {},
     getToken: async () => "token",
     listFiles: async () => [...Object.keys(files), ".env"],
-    getFile: async (_r, path) => (path === ".github/issuepilot.yml" ? (opts.config ?? null) : (files[path] ?? null)),
+    getFile: async (_r, path) =>
+      path === ".github/issueorchestrator.yml" ? (opts.config ?? null) : (files[path] ?? null),
   };
   return { github, comments };
 }
@@ -64,7 +65,7 @@ function runtime(llm: LlmProvider = fakeLlm()): Runtime {
   };
 }
 
-const labeled = (label = "ai:spec", isBot = false): IssuePilotEvent => ({
+const labeled = (label = "ai:spec", isBot = false): IssueOrchestratorEvent => ({
   kind: "issue_labeled",
   repo: { owner: "acme", repo: "demo" },
   issueNumber: 5,
@@ -79,7 +80,7 @@ describe("handleEvent", () => {
     await handleEvent(runtime(llm), github, labeled());
 
     expect(comments).toHaveLength(1);
-    expect(comments[0]).toContain("<!-- issuepilot:spec -->");
+    expect(comments[0]).toContain("<!-- issueorchestrator:spec -->");
     expect(comments[0]).toContain("## Goal\nFix it.");
     expect(comments[0]).toContain("`/approve`");
     expect(comments[0]).toContain("~$0.0040"); // 1000 in * $2/M + 200 out * $10/M
@@ -125,7 +126,7 @@ describe("handleEvent", () => {
     const llm = fakeLlm();
     await handleEvent(runtime(llm), github, labeled());
     expect(llm.generate).not.toHaveBeenCalled();
-    expect(comments[0]).toMatch(/couldn't read `\.github\/issuepilot\.yml`[\s\S]*maxIterations/);
+    expect(comments[0]).toMatch(/couldn't read `\.github\/issueorchestrator\.yml`[\s\S]*maxIterations/);
   });
 
   it("reports a model failure as a comment", async () => {

@@ -1,5 +1,5 @@
 # Fly.io config. Run `fly launch --copy-config --no-deploy`, set secrets, then `fly deploy`.
-app = "issuepilot"
+app = "issueorchestrator"
 primary_region = "ams"
 
 [build]
