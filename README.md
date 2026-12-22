@@ -7,6 +7,8 @@
 
 <!-- DEMO GIF: issue -> spec -> draft PR -> Langfuse trace. Added with the demo repo. -->
 
+**See it in action:** [issuepilot-demo](https://github.com/mohofo7/issuepilot-demo) is a small JS library run by IssuePilot in Action mode. Follow [issue #1](https://github.com/mohofo7/issuepilot-demo/issues/1) from spec to [draft PR #4](https://github.com/mohofo7/issuepilot-demo/pull/4) and its `/fix` review thread.
+
 - **Spec first.** Add the `ai:spec` label and IssuePilot comments with a goal, approach, files to change, acceptance criteria and risks.
 - **Draft PRs, never pushes to main.** `/approve` makes it implement the spec in an isolated checkout, run your tests, and open a **draft** PR.
 - **Review loop.** Start a review comment with `/fix` and it pushes a new commit and replies in the thread.
