@@ -16,7 +16,10 @@ import { silentLogger } from "../src/core/logger.js";
 import { handleEvent, type Runtime } from "../src/core/orchestrator.js";
 import type { Comment, GitHubClient } from "../src/github/client.js";
 import { localSandbox } from "../src/sandbox/local.js";
+import { repoScope, Settings } from "../src/settings/settings.js";
+import { createSqliteStore } from "../src/settings/sqlite.js";
 import { noopTracer } from "../src/tracing/noop.js";
+import { startMcpServer } from "./helpers/mcp-server.js";
 import { scriptedLlm, type Step } from "./helpers/scripted-llm.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -183,4 +186,55 @@ it("explains how to let GitHub Actions open PRs", async () => {
   await handleEvent(rt, github, approve);
   expect(posted.at(-1)).toContain("Allow GitHub Actions to create and approve pull requests");
   expect(posted.at(-1)).toContain("`issueorchestrator/4`");
+});
+
+it("gives the agent the repo's skills and its allowed MCP tools", async () => {
+  const mcp = await startMcpServer("docs-token");
+  try {
+    const settings = new Settings(createSqliteStore("sqlite::memory:"), "a-test-secret-that-is-32-chars-long");
+    await settings.saveSkill(
+      repoScope(99),
+      { name: "greetings", description: "When changing greetings", body: "Always say Ahoy." },
+      "dana",
+    );
+    const server = { name: "docs", url: mcp.url, header: "Authorization", tools: ["docs.lookup", "broken"] };
+    await settings.saveMcpServer({ ...server, repos: [{ id: 99, name: "acme/demo" }] }, "Bearer docs-token", "op");
+    const { github, posted } = fakeGitHub();
+    const { rt, llm } = runtime([
+      {
+        toolCalls: [
+          { name: "load_skill", input: { name: "greetings" } },
+          { name: "load_skill", input: { name: "nope" } },
+          { name: "mcp__docs__docs_lookup", input: { term: "ahoy" } },
+          { name: "mcp__docs__broken", input: {} },
+          { name: "mcp__docs__delete_docs", input: {} },
+        ],
+      },
+      { text: "done" },
+    ]);
+    const event = { ...approve, repo: { ...approve.repo, id: 99 } };
+    await handleEvent({ ...rt, settings }, github, event);
+
+    const tools = llm.requests[0]!.tools!;
+    expect(tools.find((t) => t.name === "load_skill")!.description).toContain("- greetings: When changing greetings");
+    expect(tools.find((t) => t.name === "mcp__docs__docs_lookup")!.inputSchema).toMatchObject({ required: ["term"] });
+    const last = llm.requests[1]!.messages.at(-1)!;
+    expect(last.role === "tool" && last.results.map(({ content, isError }) => ({ content, isError }))).toEqual([
+      { content: "Always say Ahoy.", isError: false },
+      { content: expect.stringContaining('No skill named "nope"'), isError: true },
+      { content: "ahoy: a friendly greeting", isError: false },
+      { content: "index is offline", isError: true },
+      { content: expect.stringContaining("Unknown tool"), isError: true }, // not on the allowlist
+    ]);
+
+    // A wrong credential stops the run before the model is called, without leaking it.
+    await settings.saveMcpServer({ ...server, repos: [{ id: 99, name: "acme/demo" }] }, "Bearer wrong-token", "op");
+    const second = runtime([{ text: "unused" }]);
+    await handleEvent({ ...second.rt, settings }, github, event);
+    expect(second.llm.requests).toHaveLength(0);
+    expect(posted.at(-1)).toContain('Couldn\'t connect to MCP server "docs"');
+    expect(posted.join()).not.toContain("wrong-token");
+  } finally {
+    await mcp.close();
+  }
 });

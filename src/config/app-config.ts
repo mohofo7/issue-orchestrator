@@ -13,6 +13,8 @@ export const appConfigSchema = z.object({
   tracer: z.string().min(1).default("none"),
   sandbox: z.string().min(1).default("local"),
   plugins: z.array(z.string().min(1)).default([]),
+  /** Where the dashboard keeps its settings. Server mode only. */
+  settings: z.object({ databaseUrl: z.string().min(1), secret: z.string().min(32) }).optional(),
 });
 
 export type AppConfig = z.infer<typeof appConfigSchema>;

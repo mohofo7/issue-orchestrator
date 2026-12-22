@@ -53,21 +53,37 @@ export const repoConfigSchema = z
   .strict();
 
 export type RepoConfig = z.infer<typeof repoConfigSchema>;
+/** Only the fields someone set, before defaults fill in the rest. */
+export type RepoConfigInput = z.input<typeof repoConfigSchema>;
 
 export const defaultRepoConfig: RepoConfig = repoConfigSchema.parse({});
 
+/** Combines config layers field by field, lowest priority first, and fills in the defaults. */
+export function mergeRepoConfig(layers: RepoConfigInput[]): RepoConfig {
+  const merged: RepoConfigInput = {};
+  for (const layer of layers) {
+    Object.assign(merged, layer, {
+      triggers: { ...merged.triggers, ...layer.triggers },
+      prompts: { ...merged.prompts, ...layer.prompts },
+    });
+  }
+  return repoConfigSchema.parse(merged);
+}
+
 export type ParsedRepoConfig = { ok: true; config: RepoConfig } | { ok: false; error: string };
 
-/** Parses the YAML text of .github/issueorchestrator.yml. `null` means the file doesn't exist. */
-export function parseRepoConfig(text: string | null): ParsedRepoConfig {
-  if (text === null || text.trim() === "") return { ok: true, config: defaultRepoConfig };
+/**
+ * Parses the YAML text of .github/issueorchestrator.yml. `null` means the file
+ * doesn't exist. `base` holds the dashboard's layers, which the file overrides.
+ */
+export function parseRepoConfig(text: string | null, base: RepoConfigInput[] = []): ParsedRepoConfig {
   let raw: unknown;
   try {
-    raw = parseYaml(text);
+    raw = parseYaml(text ?? "") ?? {};
   } catch (err) {
     return { ok: false, error: `Invalid YAML: ${(err as Error).message}` };
   }
-  const result = repoConfigSchema.safeParse(raw ?? {});
+  const result = repoConfigSchema.safeParse(raw);
   if (!result.success) return { ok: false, error: z.prettifyError(result.error) };
-  return { ok: true, config: result.data };
+  return { ok: true, config: mergeRepoConfig([...base, raw as RepoConfigInput]) };
 }

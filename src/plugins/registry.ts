@@ -5,6 +5,7 @@ import type {
   LlmProviderFactory,
   PluginApi,
   SandboxFactory,
+  SettingsStoreFactory,
   TracerFactory,
 } from "./types.js";
 
@@ -12,6 +13,7 @@ export class PluginRegistry implements PluginApi {
   readonly providers = new Map<string, LlmProviderFactory>();
   readonly tracers = new Map<string, TracerFactory>();
   readonly sandboxes = new Map<string, SandboxFactory>();
+  readonly stores = new Map<string, SettingsStoreFactory>();
   readonly commands: Command[] = [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readonly tools: AgentTool<any>[] = [];
@@ -26,6 +28,10 @@ export class PluginRegistry implements PluginApi {
 
   addSandbox(name: string, factory: SandboxFactory): void {
     this.sandboxes.set(name, factory);
+  }
+
+  addStore(scheme: string, factory: SettingsStoreFactory): void {
+    this.stores.set(scheme, factory);
   }
 
   addCommand(command: Command): void {

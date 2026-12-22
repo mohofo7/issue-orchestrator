@@ -1,6 +1,7 @@
-import { defaultRepoConfig, parseRepoConfig, REPO_CONFIG_PATH } from "../config/repo-config.js";
+import { mergeRepoConfig, parseRepoConfig, REPO_CONFIG_PATH } from "../config/repo-config.js";
 import type { GitHubClient } from "../github/client.js";
 import type { AgentTool } from "../agent/tools.js";
+import type { Settings } from "../settings/settings.js";
 import type { Command, LlmProvider, Sandbox, Tracer } from "../plugins/types.js";
 import { formatError } from "./comments.js";
 import type { IssueOrchestratorEvent } from "./events.js";
@@ -14,6 +15,8 @@ export interface Runtime {
   sandbox: Sandbox;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tools: AgentTool<any>[];
+  /** Dashboard settings. Not set in Action mode or when the dashboard is off. */
+  settings?: Settings;
   log: Logger;
 }
 
@@ -35,10 +38,11 @@ export async function handleEvent(
 
   try {
     // The repo config decides which labels and commands trigger what.
-    // If it's invalid, match with defaults so we can tell the user about it.
+    // If it's invalid, match without it so we can tell the user about it.
     const configText = await github.getFile(event.repo, REPO_CONFIG_PATH);
-    const parsed = parseRepoConfig(configText);
-    const config = parsed.ok ? parsed.config : defaultRepoConfig;
+    const settings = event.repo.id === undefined ? undefined : await runtime.settings?.forRepo(event.repo.id);
+    const parsed = parseRepoConfig(configText, settings?.config);
+    const config = parsed.ok ? parsed.config : mergeRepoConfig(settings?.config ?? []);
     const command = runtime.commands.find((c) => c.matches(event, config));
     if (!command) return;
 
@@ -68,6 +72,8 @@ export async function handleEvent(
         model,
         sandbox: runtime.sandbox,
         tools: runtime.tools,
+        skills: settings?.skills ?? [],
+        mcpServers: settings?.mcpServers ?? [],
         trace,
         log,
       });
