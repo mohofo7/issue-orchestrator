@@ -46,7 +46,7 @@ export function createLangfuseTracer(options: LangfuseOptions): Tracer {
     // Runs are short and Action mode exits right after, so don't hold spans in a batch.
     exportMode: "immediate",
   });
-  // A private provider, so IssuePilot doesn't take over the host app's global OpenTelemetry setup.
+  // A private provider, so IssueOrchestrator doesn't take over the host app's global OpenTelemetry setup.
   setLangfuseTracerProvider(new BasicTracerProvider({ spanProcessors: [processor] }));
 
   let projectId: Promise<string | undefined> | undefined = options.projectId

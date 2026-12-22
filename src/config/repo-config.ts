@@ -1,7 +1,7 @@
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
-export const REPO_CONFIG_PATH = ".github/issuepilot.yml";
+export const REPO_CONFIG_PATH = ".github/issueorchestrator.yml";
 
 /** Files the agent never reads or sends to a model, whatever the repo config says. */
 export const ALWAYS_IGNORED = [
@@ -17,7 +17,7 @@ export const ALWAYS_IGNORED = [
 ];
 
 /**
- * Per-repo settings, read from .github/issuepilot.yml in the target repo.
+ * Per-repo settings, read from .github/issueorchestrator.yml in the target repo.
  * Every field has a safe default, so a repo with no file works.
  * Unknown keys are rejected so typos don't silently do nothing.
  */
@@ -25,7 +25,7 @@ export const repoConfigSchema = z
   .object({
     /** Model name for the configured provider. Defaults to the server's model. */
     model: z.string().min(1).optional(),
-    /** Labels and commands that trigger IssuePilot. */
+    /** Labels and commands that trigger IssueOrchestrator. */
     triggers: z
       .object({
         specLabel: z.string().min(1).default("ai:spec"),
@@ -58,7 +58,7 @@ export const defaultRepoConfig: RepoConfig = repoConfigSchema.parse({});
 
 export type ParsedRepoConfig = { ok: true; config: RepoConfig } | { ok: false; error: string };
 
-/** Parses the YAML text of .github/issuepilot.yml. `null` means the file doesn't exist. */
+/** Parses the YAML text of .github/issueorchestrator.yml. `null` means the file doesn't exist. */
 export function parseRepoConfig(text: string | null): ParsedRepoConfig {
   if (text === null || text.trim() === "") return { ok: true, config: defaultRepoConfig };
   let raw: unknown;

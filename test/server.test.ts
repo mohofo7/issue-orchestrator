@@ -7,7 +7,7 @@ import type { Logger } from "../src/core/logger.js";
 import type { Runtime } from "../src/core/orchestrator.js";
 import type { Command } from "../src/plugins/types.js";
 import { localSandbox } from "../src/sandbox/local.js";
-import { createIssuePilotServer } from "../src/server.js";
+import { createIssueOrchestratorServer } from "../src/server.js";
 import { noopTracer } from "../src/tracing/noop.js";
 
 const secret = "webhook-secret";
@@ -25,12 +25,12 @@ const runtime: Runtime = {
 };
 // A fake GitHub API that refuses everything, so the core fails fast and logs it.
 const fakeGitHub = createServer((_req, res) => res.writeHead(401, { "content-type": "application/json" }).end("{}"));
-let server: ReturnType<typeof createIssuePilotServer>;
+let server: ReturnType<typeof createIssueOrchestratorServer>;
 let base = "";
 
 beforeAll(async () => {
   await new Promise<void>((r) => fakeGitHub.listen(0, r));
-  server = createIssuePilotServer(runtime, {
+  server = createIssueOrchestratorServer(runtime, {
     appId: "1",
     privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
     webhookSecret: secret,

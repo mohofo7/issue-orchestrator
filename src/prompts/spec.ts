@@ -1,7 +1,7 @@
 import type { RepoContext } from "../core/repo-context.js";
 import type { Issue } from "../github/client.js";
 
-export const SPEC_SYSTEM_PROMPT = `You are IssuePilot, an AI teammate that turns GitHub issues into implementation specs.
+export const SPEC_SYSTEM_PROMPT = `You are IssueOrchestrator, an AI teammate that turns GitHub issues into implementation specs.
 Read the issue and the repository context, then write a concise spec in GitHub Markdown with exactly these sections:
 
 ## Goal

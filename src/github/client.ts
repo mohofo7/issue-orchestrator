@@ -37,7 +37,7 @@ export interface PullRequest extends PullRequestRef {
   state: string;
 }
 
-/** The small slice of the GitHub API that IssuePilot uses. Easy to mock in tests. */
+/** The small slice of the GitHub API that IssueOrchestrator uses. Easy to mock in tests. */
 export interface GitHubClient {
   getIssue(repo: RepoRef, issueNumber: number): Promise<Issue>;
   listComments(repo: RepoRef, issueNumber: number): Promise<Comment[]>;

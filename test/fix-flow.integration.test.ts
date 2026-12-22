@@ -1,4 +1,4 @@
-/** `/fix` against a real local git remote that already has an IssuePilot branch. */
+/** `/fix` against a real local git remote that already has an IssueOrchestrator branch. */
 import { execFileSync } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { builtinTools } from "../src/agent/tools.js";
 import { fixCommand, parseFixRequest } from "../src/commands/fix.js";
-import type { IssuePilotEvent } from "../src/core/events.js";
+import type { IssueOrchestratorEvent } from "../src/core/events.js";
 import { silentLogger } from "../src/core/logger.js";
 import { handleEvent } from "../src/core/orchestrator.js";
 import type { GitHubClient, PullRequest } from "../src/github/client.js";
@@ -18,7 +18,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd,
 let remote: string;
 
 beforeEach(async () => {
-  const root = await mkdtemp(join(tmpdir(), "issuepilot-fix-"));
+  const root = await mkdtemp(join(tmpdir(), "issueorchestrator-fix-"));
   remote = join(root, "remote.git");
   const seed = join(root, "seed");
   git(root, "init", "-q", "--bare", "-b", "main", remote);
@@ -26,7 +26,7 @@ beforeEach(async () => {
   await writeFile(join(seed, "greet.js"), "export const greet = (n) => `Hi ${n}`;\n");
   git(seed, "add", ".");
   git(seed, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
-  git(seed, "push", "-q", remote, "main", "main:issuepilot/4");
+  git(seed, "push", "-q", remote, "main", "main:issueorchestrator/4");
 });
 
 function fakeGitHub(pr: Partial<PullRequest> = {}) {
@@ -49,9 +49,9 @@ function fakeGitHub(pr: Partial<PullRequest> = {}) {
     getPullRequest: async (_r, n) => ({
       number: n,
       url: "u",
-      title: "IssuePilot: Make greet polite",
+      title: "IssueOrchestrator: Make greet polite",
       body: "Closes #4",
-      headRef: "issuepilot/4",
+      headRef: "issueorchestrator/4",
       baseRef: "main",
       sameRepo: true,
       state: "open",
@@ -68,7 +68,7 @@ function fakeGitHub(pr: Partial<PullRequest> = {}) {
   return { github, replies, comments, reactions };
 }
 
-const reviewComment: IssuePilotEvent = {
+const reviewComment: IssueOrchestratorEvent = {
   kind: "review_comment",
   repo: { owner: "acme", repo: "demo" },
   issueNumber: 7,
@@ -116,7 +116,7 @@ describe("fix flow", () => {
       },
       { text: "- Switched the greeting to Hello" },
     ]);
-    const before = git(remote, "rev-parse", "issuepilot/4");
+    const before = git(remote, "rev-parse", "issueorchestrator/4");
 
     await handleEvent(rt, github, reviewComment);
 
@@ -124,11 +124,11 @@ describe("fix flow", () => {
     expect(task.role === "user" && task.content).toContain("use Hello instead of Hi");
     expect(task.role === "user" && task.content).toContain('<review_location path="greet.js" line="1">');
     expect(reactions).toEqual([55]);
-    expect(git(remote, "show", "issuepilot/4:greet.js")).toContain("Hello ${n}");
-    expect(git(remote, "rev-parse", "issuepilot/4~1")).toBe(before); // a new commit on top, no force-push
+    expect(git(remote, "show", "issueorchestrator/4:greet.js")).toContain("Hello ${n}");
+    expect(git(remote, "rev-parse", "issueorchestrator/4~1")).toBe(before); // a new commit on top, no force-push
     expect(replies).toHaveLength(1);
     expect(replies[0]).toMatchObject({ commentId: 55 });
-    expect(replies[0]!.body).toMatch(/Pushed an update to `issuepilot\/4`[\s\S]*Switched the greeting/);
+    expect(replies[0]!.body).toMatch(/Pushed an update to `issueorchestrator\/4`[\s\S]*Switched the greeting/);
   });
 
   it("answers a /fix in the PR conversation with a PR comment", async () => {
@@ -147,13 +147,13 @@ describe("fix flow", () => {
     expect(comments[0]).toMatch(/didn't change any files[\s\S]*Nothing needed/);
   });
 
-  it("refuses PRs that IssuePilot didn't open", async () => {
+  it("refuses PRs that IssueOrchestrator didn't open", async () => {
     for (const pr of [{ headRef: "feature/x" }, { sameRepo: false }, { state: "closed" }]) {
       const { github, replies } = fakeGitHub(pr);
       const { rt, llm } = runtime([{ text: "unused" }]);
       await handleEvent(rt, github, reviewComment);
       expect(llm.requests).toHaveLength(0);
-      expect(replies[0]!.body).toMatch(/only works on open pull requests that IssuePilot opened/);
+      expect(replies[0]!.body).toMatch(/only works on open pull requests that IssueOrchestrator opened/);
     }
   });
 });

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /**
- * IssuePilot's own event shape. Both entry points (webhook server and GitHub
+ * IssueOrchestrator's own event shape. Both entry points (webhook server and GitHub
  * Action) turn GitHub payloads into these, so the core never sees raw payloads.
  */
 export interface RepoRef {
@@ -14,7 +14,7 @@ export interface Actor {
   isBot: boolean;
 }
 
-export type IssuePilotEvent =
+export type IssueOrchestratorEvent =
   | {
       kind: "issue_labeled";
       repo: RepoRef;
@@ -82,8 +82,8 @@ const reviewCommentPayload = z.object({
 const actor = (u: z.infer<typeof user>): Actor => ({ login: u.login, isBot: u.type === "Bot" });
 const repoRef = (r: z.infer<typeof repository>): RepoRef => ({ owner: r.owner.login, repo: r.name });
 
-/** Returns null for events IssuePilot doesn't handle. */
-export function toIssuePilotEvent(eventName: string, payload: unknown): IssuePilotEvent | null {
+/** Returns null for events IssueOrchestrator doesn't handle. */
+export function toIssueOrchestratorEvent(eventName: string, payload: unknown): IssueOrchestratorEvent | null {
   if (eventName === "issues") {
     const p = labeledPayload.safeParse(payload);
     if (!p.success || p.data.issue.pull_request) return null;

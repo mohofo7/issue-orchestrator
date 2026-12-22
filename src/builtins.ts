@@ -4,14 +4,14 @@ import { fixCommand } from "./commands/fix.js";
 import { specCommand } from "./commands/spec.js";
 import { createAnthropicProvider } from "./llm/anthropic.js";
 import { createOpenAiProvider } from "./llm/openai.js";
-import type { IssuePilotPlugin } from "./plugins/types.js";
+import type { IssueOrchestratorPlugin } from "./plugins/types.js";
 import { localSandbox } from "./sandbox/local.js";
 import { createLangfuseTracer, langfuseOptionsFromEnv } from "./tracing/langfuse.js";
 import { noopTracer } from "./tracing/noop.js";
 
-/** Everything IssuePilot ships with is registered the same way a plugin would be. */
-export const builtinPlugin: IssuePilotPlugin = {
-  name: "issuepilot-builtins",
+/** Everything IssueOrchestrator ships with is registered the same way a plugin would be. */
+export const builtinPlugin: IssueOrchestratorPlugin = {
+  name: "issueorchestrator-builtins",
   setup(api) {
     api.addProvider("anthropic", createAnthropicProvider);
     api.addProvider("openai", createOpenAiProvider);

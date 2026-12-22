@@ -4,12 +4,12 @@ import type { Comment } from "../github/client.js";
 import type { Command } from "../plugins/types.js";
 import { buildTaskPrompt } from "../prompts/build.js";
 
-export const BRANCH_PREFIX = "issuepilot/";
+export const BRANCH_PREFIX = "issueorchestrator/";
 export const branchFor = (issueNumber: number) => `${BRANCH_PREFIX}${issueNumber}`;
 
 export const isApproveComment = (body: string) => body.trim().split(/\s+/)[0] === "/approve";
 
-/** The latest spec IssuePilot posted. Only bot comments count, so nobody can plant a fake spec. */
+/** The latest spec IssueOrchestrator posted. Only bot comments count, so nobody can plant a fake spec. */
 export function findSpec(comments: Comment[]): string | null {
   const spec = comments.filter((c) => c.isBot && c.body.includes(SPEC_MARKER)).at(-1);
   if (!spec) return null;
@@ -18,7 +18,7 @@ export function findSpec(comments: Comment[]): string | null {
 
 /**
  * `/approve` comment or `ai:build` label on an issue: implement the spec in a
- * sandbox, push to issuepilot/<n>, and open a draft PR.
+ * sandbox, push to issueorchestrator/<n>, and open a draft PR.
  */
 export const buildCommand: Command = {
   name: "build",
@@ -40,7 +40,7 @@ export const buildCommand: Command = {
         github.getRepoInfo(repo),
       ]),
     );
-    await github.createComment(repo, issueNumber, `🛠️ IssuePilot is working on this. A draft PR will follow.`);
+    await github.createComment(repo, issueNumber, `🛠️ IssueOrchestrator is working on this. A draft PR will follow.`);
 
     const result = await runAgentSession(ctx, {
       cloneRef: info.defaultBranch,
@@ -52,7 +52,7 @@ export const buildCommand: Command = {
         allowedCommands: config.allowedCommands,
         extraInstructions: config.prompts.build,
       }),
-      commitTitle: `IssuePilot: ${issue.title} (#${issueNumber})`,
+      commitTitle: `IssueOrchestrator: ${issue.title} (#${issueNumber})`,
     });
     const { run, footer } = result;
 
@@ -61,7 +61,7 @@ export const buildCommand: Command = {
         repo,
         issueNumber,
         [
-          `IssuePilot finished without changing any files.`,
+          `IssueOrchestrator finished without changing any files.`,
           STOP_NOTES[run.stoppedBy],
           "",
           run.summary,
@@ -86,7 +86,7 @@ export const buildCommand: Command = {
       "```\n" + result.diffStat + "\n```",
       "",
       "---",
-      "Start a review comment with `/fix` to ask IssuePilot to update this branch.",
+      "Start a review comment with `/fix` to ask IssueOrchestrator to update this branch.",
       "",
       footer,
     ].join("\n");
@@ -96,7 +96,7 @@ export const buildCommand: Command = {
       (await trace.span("open_pull_request", () =>
         github
           .createPullRequest(repo, {
-            title: `IssuePilot: ${issue.title}`,
+            title: `IssueOrchestrator: ${issue.title}`,
             body,
             head: branch,
             base: info.defaultBranch,

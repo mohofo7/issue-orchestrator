@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { Octokit } from "@octokit/core";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { specCommand } from "../src/commands/spec.js";
-import { toIssuePilotEvent } from "../src/core/events.js";
+import { toIssueOrchestratorEvent } from "../src/core/events.js";
 import { silentLogger } from "../src/core/logger.js";
 import { handleEvent } from "../src/core/orchestrator.js";
 import { createGitHubClient } from "../src/github/client.js";
@@ -87,7 +87,7 @@ beforeAll(async () => {
 afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
 it("turns a labeled issue into a spec comment", async () => {
-  const event = toIssuePilotEvent("issues", {
+  const event = toIssueOrchestratorEvent("issues", {
     action: "labeled",
     issue: { number: 12 },
     label: { name: "ai:spec" },

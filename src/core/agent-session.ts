@@ -112,4 +112,4 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
 }
 
 export const NO_CHECKS_NOTE =
-  "No allowed commands are configured, so nothing was run. Add `allowedCommands` to `.github/issuepilot.yml`.";
+  "No allowed commands are configured, so nothing was run. Add `allowedCommands` to `.github/issueorchestrator.yml`.";

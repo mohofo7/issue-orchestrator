@@ -1,15 +1,20 @@
-# IssuePilot
+# IssueOrchestrator
 
-**An open-source AI coding teammate for GitHub.** Label an issue and IssuePilot writes a spec. Approve it and IssuePilot opens a draft PR. Ask for changes with `/fix`. Every run is traced, with tokens and cost.
+**An open-source AI coding teammate for GitHub.** Label an issue and IssueOrchestrator writes a spec. Approve it and IssueOrchestrator opens a draft PR. Ask for changes with `/fix`. Every run is traced, with tokens and cost.
 
-[![CI](https://github.com/mohofo7/issue-pilot/actions/workflows/ci.yml/badge.svg)](https://github.com/mohofo7/issue-pilot/actions/workflows/ci.yml)
+[![CI](https://github.com/mohofo7/issue-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/mohofo7/issue-orchestrator/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-![IssuePilot demo: a labeled issue gets a spec, /approve opens a draft PR, and a /fix review comment updates the branch](docs/demo.gif)
+![IssueOrchestrator demo: a labeled issue gets a spec, /approve opens a draft PR, and a /fix review comment updates the branch](docs/demo.gif)
 
-**See it in action:** [issuepilot-demo](https://github.com/mohofo7/issuepilot-demo) is a small JS library run by IssuePilot in Action mode. Follow [issue #1](https://github.com/mohofo7/issuepilot-demo/issues/1) from spec to [draft PR #4](https://github.com/mohofo7/issuepilot-demo/pull/4) and its `/fix` review thread.
+<sub>The demo was recorded when the project was called IssuePilot.</sub>
 
-- **Spec first.** Add the `ai:spec` label and IssuePilot comments with a goal, approach, files to change, acceptance criteria and risks.
+**See it in action:** [issueorchestrator-demo](https://github.com/mohofo7/issueorchestrator-demo) is a small JS library run by IssueOrchestrator in Action mode. Follow [issue #1](https://github.com/mohofo7/issueorchestrator-demo/issues/1) from spec to [draft PR #4](https://github.com/mohofo7/issueorchestrator-demo/pull/4) and its `/fix` review thread.
+
+> [!IMPORTANT]
+> **Upgrading from IssuePilot (v0.1.x)?** The old names no longer work. In each repo, use `uses: mohofo7/issue-orchestrator@v0` and rename `.github/issuepilot.yml` to `.github/issueorchestrator.yml`. Servers: rename the `ISSUEPILOT_*` variables to `ISSUEORCHESTRATOR_*` and pull `ghcr.io/mohofo7/issue-orchestrator`. `/fix` doesn't work on draft PRs opened from `issuepilot/*` branches, so finish those first.
+
+- **Spec first.** Add the `ai:spec` label and IssueOrchestrator comments with a goal, approach, files to change, acceptance criteria and risks.
 - **Draft PRs, never pushes to main.** `/approve` makes it implement the spec in an isolated checkout, run your tests, and open a **draft** PR.
 - **Review loop.** Start a review comment with `/fix` and it pushes a new commit and replies in the thread.
 - **Observable.** Each run is a [Langfuse](https://langfuse.com) trace: every step, tool call and model call, with tokens, cost, latency and errors.
@@ -32,24 +37,24 @@
 
 ## How it works
 
-| You do                                    | IssuePilot does                                                                                                                                        |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Add the `ai:spec` label to an issue       | Reads the issue and the relevant files, then comments with a spec                                                                                      |
-| Comment `/approve` (or add `ai:build`)    | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issuepilot/<issue>` and opens a draft PR |
-| Start a PR review comment with `/fix ...` | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                    |
+| You do                                    | IssueOrchestrator does                                                                                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add the `ai:spec` label to an issue       | Reads the issue and the relevant files, then comments with a spec                                                                                             |
+| Comment `/approve` (or add `ai:build`)    | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR |
+| Start a PR review comment with `/fix ...` | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                           |
 
 Only people with write access to the repo can trigger it. Every comment ends with the model, tokens, cost, duration and a trace link.
 
 ## Quick start: GitHub Action
 
-No server needed. IssuePilot runs on your repo's own Actions runners.
+No server needed. IssueOrchestrator runs on your repo's own Actions runners.
 
 1. Add your model API key as a repository secret, for example `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions).
 2. Let Actions open pull requests: Settings → Actions → General → Workflow permissions → tick **Allow GitHub Actions to create and approve pull requests**. Without it, builds push their branch but can't open the draft PR.
-3. Add `.github/workflows/issuepilot.yml`:
+3. Add `.github/workflows/issueorchestrator.yml`:
 
 ```yaml
-name: IssuePilot
+name: IssueOrchestrator
 on:
   issues:
     types: [labeled]
@@ -62,16 +67,16 @@ permissions:
   issues: write
   pull-requests: write
 concurrency:
-  group: issuepilot-${{ github.event.issue.number || github.event.pull_request.number }}
+  group: issueorchestrator-${{ github.event.issue.number || github.event.pull_request.number }}
 jobs:
-  issuepilot:
+  issueorchestrator:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/setup-node@v5 # gives the agent Node for running your tests
         with:
           node-version: 22
-      - uses: mohofo7/issue-pilot@v0
+      - uses: mohofo7/issue-orchestrator@v0
         with:
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           # provider: openai            # or any OpenAI-compatible server:
@@ -84,24 +89,24 @@ jobs:
 
 4. Create the labels `ai:spec` and `ai:build`, then add `ai:spec` to an issue.
 
-In Action mode, comments and PRs come from `github-actions[bot]`. Pushes made with the workflow's `GITHUB_TOKEN` don't start other workflows, so your CI won't run on the draft PR until someone pushes to it. Use a GitHub App (below) if you want CI to run on IssuePilot's PRs automatically.
+In Action mode, comments and PRs come from `github-actions[bot]`. Pushes made with the workflow's `GITHUB_TOKEN` don't start other workflows, so your CI won't run on the draft PR until someone pushes to it. Use a GitHub App (below) if you want CI to run on IssueOrchestrator's PRs automatically.
 
 ## Self-hosting: GitHub App
 
-Run IssuePilot as your own GitHub App on any server. Comments come from your app's name, and its pushes trigger CI as usual.
+Run IssueOrchestrator as your own GitHub App on any server. Comments come from your app's name, and its pushes trigger CI as usual.
 
 ### 1. Register the GitHub App
 
 Open this link, replace the webhook URL with your server's address, and create the app. It pre-fills the minimal permissions and events:
 
-[**Register IssuePilot as a GitHub App**](https://github.com/settings/apps/new?name=IssuePilot&url=https://github.com/mohofo7/issue-pilot&webhook_active=true&webhook_url=https://YOUR-HOST/api/github/webhooks&contents=write&issues=write&pull_requests=write&metadata=read&events[]=issues&events[]=issue_comment&events[]=pull_request_review_comment)
+[**Register IssueOrchestrator as a GitHub App**](https://github.com/settings/apps/new?name=IssueOrchestrator&url=https://github.com/mohofo7/issue-orchestrator&webhook_active=true&webhook_url=https://YOUR-HOST/api/github/webhooks&contents=write&issues=write&pull_requests=write&metadata=read&events[]=issues&events[]=issue_comment&events[]=pull_request_review_comment)
 
-| Permission    | Access         | Why                                             |
-| ------------- | -------------- | ----------------------------------------------- |
-| Contents      | Read and write | Clone the repo and push `issuepilot/*` branches |
-| Issues        | Read and write | Read issues, post specs and replies             |
-| Pull requests | Read and write | Open draft PRs, reply to review comments        |
-| Metadata      | Read           | Required by GitHub                              |
+| Permission    | Access         | Why                                                    |
+| ------------- | -------------- | ------------------------------------------------------ |
+| Contents      | Read and write | Clone the repo and push `issueorchestrator/*` branches |
+| Issues        | Read and write | Read issues, post specs and replies                    |
+| Pull requests | Read and write | Open draft PRs, reply to review comments               |
+| Metadata      | Read           | Required by GitHub                                     |
 
 Events: **Issues**, **Issue comment**, **Pull request review comment**.
 
@@ -113,20 +118,20 @@ Then:
 
 ### 2. Run it
 
-IssuePilot is a plain Node.js server in a Docker image. It needs Node 22 and `git`, and listens on `PORT` (default 3000).
+IssueOrchestrator is a plain Node.js server in a Docker image. It needs Node 22 and `git`, and listens on `PORT` (default 3000).
 
 | Variable                                                          | Required | Description                                                            |
 | ----------------------------------------------------------------- | -------- | ---------------------------------------------------------------------- |
 | `GITHUB_APP_ID`                                                   | yes      | The App ID                                                             |
 | `GITHUB_PRIVATE_KEY`                                              | yes      | The PEM text (newlines as `\n` are fine) or a path to the `.pem` file  |
 | `GITHUB_WEBHOOK_SECRET`                                           | yes      | The webhook secret                                                     |
-| `ISSUEPILOT_PROVIDER`                                             | no       | `anthropic` (default) or `openai`                                      |
+| `ISSUEORCHESTRATOR_PROVIDER`                                      | no       | `anthropic` (default) or `openai`                                      |
 | `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`                            | yes*     | Key for the provider (*not needed for local servers like Ollama)       |
-| `ISSUEPILOT_BASE_URL`                                             | no       | OpenAI-compatible endpoint, e.g. `https://openrouter.ai/api/v1`        |
-| `ISSUEPILOT_MODEL`                                                | no*      | Default model (*required for `openai`)                                 |
-| `ISSUEPILOT_TRACER`                                               | no       | `none` (default) or `langfuse`                                         |
+| `ISSUEORCHESTRATOR_BASE_URL`                                      | no       | OpenAI-compatible endpoint, e.g. `https://openrouter.ai/api/v1`        |
+| `ISSUEORCHESTRATOR_MODEL`                                         | no*      | Default model (*required for `openai`)                                 |
+| `ISSUEORCHESTRATOR_TRACER`                                        | no       | `none` (default) or `langfuse`                                         |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | no       | For the Langfuse tracer                                                |
-| `ISSUEPILOT_PLUGINS`                                              | no       | Comma-separated plugin packages                                        |
+| `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages                                        |
 | `GITHUB_API_URL`                                                  | no       | For GitHub Enterprise Server, e.g. `https://github.example.com/api/v3` |
 
 See [`.env.example`](.env.example) for the full list.
@@ -134,7 +139,7 @@ See [`.env.example`](.env.example) for the full list.
 **Docker, on any server**
 
 ```bash
-docker run -d -p 3000:3000 --env-file .env --restart unless-stopped ghcr.io/mohofo7/issue-pilot:latest
+docker run -d -p 3000:3000 --env-file .env --restart unless-stopped ghcr.io/mohofo7/issue-orchestrator:latest
 ```
 
 Put it behind HTTPS (Caddy, nginx, a cloud load balancer) and point the app's webhook to `https://<your-host>/api/github/webhooks`. `GET /healthz` returns `ok`.
@@ -164,7 +169,7 @@ Keep one instance running: builds run in the background after the webhook is ans
 
 ## Configuration
 
-Add `.github/issuepilot.yml` to a target repo. Every field is optional and has a safe default:
+Add `.github/issueorchestrator.yml` to a target repo. Every field is optional and has a safe default:
 
 ```yaml
 model: claude-sonnet-5-5 # default: the server's model
@@ -190,7 +195,7 @@ The file is validated with Zod. Unknown keys and out-of-range limits are rejecte
 
 ## Tracing
 
-Set `ISSUEPILOT_TRACER=langfuse` with `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` (or the `tracer` and `langfuse-*` inputs in Action mode). Langfuse Cloud and self-hosted Langfuse both work; set `LANGFUSE_BASE_URL` for self-hosted.
+Set `ISSUEORCHESTRATOR_TRACER=langfuse` with `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` (or the `tracer` and `langfuse-*` inputs in Action mode). Langfuse Cloud and self-hosted Langfuse both work; set `LANGFUSE_BASE_URL` for self-hosted.
 
 Each run is one trace with:
 
@@ -199,7 +204,7 @@ Each run is one trace with:
 - a generation per model call, with tokens, cost and latency,
 - errors marked on the span where they happened.
 
-Every IssuePilot comment links to its trace. Traces include prompts and the repository code the agent read, so send them to a Langfuse project you trust with that code. Tokens and API keys are never traced.
+Every IssueOrchestrator comment links to its trace. Traces include prompts and the repository code the agent read, so send them to a Langfuse project you trust with that code. Tokens and API keys are never traced.
 
 ## Plugins
 
@@ -217,10 +222,10 @@ A plugin is an npm package with a default export:
 
 ```ts
 import { z } from "zod";
-import type { IssuePilotPlugin } from "issuepilot";
+import type { IssueOrchestratorPlugin } from "issueorchestrator";
 
 export default {
-  name: "issuepilot-plugin-example",
+  name: "issueorchestrator-plugin-example",
   setup(api) {
     api.addTool({
       name: "word_count",
@@ -233,12 +238,12 @@ export default {
     // api.addProvider(name, factory), api.addSandbox(name, factory),
     // api.addTracer(name, factory), api.addCommand(command)
   },
-} satisfies IssuePilotPlugin;
+} satisfies IssueOrchestratorPlugin;
 ```
 
-Install the package next to IssuePilot and enable it with `ISSUEPILOT_PLUGINS=issuepilot-plugin-example` (or the Action's `plugins` input). Choose a plugin's sandbox or tracer with `ISSUEPILOT_SANDBOX` or `ISSUEPILOT_TRACER`. A plugin that registers a name that already exists replaces the built-in.
+Install the package next to IssueOrchestrator and enable it with `ISSUEORCHESTRATOR_PLUGINS=issueorchestrator-plugin-example` (or the Action's `plugins` input). Choose a plugin's sandbox or tracer with `ISSUEORCHESTRATOR_SANDBOX` or `ISSUEORCHESTRATOR_TRACER`. A plugin that registers a name that already exists replaces the built-in.
 
-Plugins load only from the operator's settings, never from a target repo's config, so a pull request can't make IssuePilot run new code.
+Plugins load only from the operator's settings, never from a target repo's config, so a pull request can't make IssueOrchestrator run new code.
 
 ## Architecture
 
@@ -248,7 +253,7 @@ flowchart LR
     S[Webhook server<br/>signature check]
     A[GitHub Action<br/>workflow event]
   end
-  S --> E[toIssuePilotEvent]
+  S --> E[toIssueOrchestratorEvent]
   A --> E
   E --> O[Orchestrator<br/>repo config, write-access check,<br/>trace, error comments]
   O --> C{Command}
@@ -289,7 +294,7 @@ src/
 - **Our own agent loop.** It's about 100 lines and provider-neutral, so the same loop drives Claude and OpenAI-compatible models, enforces hard limits after every call, and traces each step. A framework would hide exactly the parts that matter here.
 - **Full-file writes, not diffs.** `write_file` takes the whole new content. It costs more tokens than patch-style edits, but models rarely get it wrong and there's no patch format to fail on.
 - **Exact-match command allowlist with no shell.** Less flexible than shell scripts, but there's nothing to inject into. If a repo needs a pipeline, it can add a script to `package.json` and allow that.
-- **Plain push, never force.** A second `/approve` refuses if the branch exists, and `/fix` adds commits on top. Nobody's work on an IssuePilot branch is ever overwritten.
+- **Plain push, never force.** A second `/approve` refuses if the branch exists, and `/fix` adds commits on top. Nobody's work on an IssueOrchestrator branch is ever overwritten.
 - **Spec as a checkpoint.** Building starts from the spec a human approved, so expensive agent runs only happen after a cheap review step. Only specs posted by a bot count, so a planted comment can't steer the build.
 - **Local sandbox by default.** A temp clone on the host needs no setup and works in the Action, where the runner is already a throwaway VM. On a shared server it's weaker isolation, which is why the sandbox is a plugin point.
 - **Cost estimates are approximate.** Costs come from a small built-in price table. Unknown models (most OpenAI-compatible ones) show tokens but no cost, and the cost limit can't apply to them, though the token limit still does.
@@ -300,12 +305,12 @@ src/
 - **Who can trigger it:** only users with write or admin permission. Bots are ignored, which also prevents loops.
 - **Webhooks:** every delivery's HMAC signature is checked before anything runs.
 - **Permissions:** contents, issues and pull requests (write) and metadata (read). Nothing else.
-- **Branches:** only pushes to `issuepilot/<n>`, never the default branch, never force-pushes, and only opens draft PRs.
+- **Branches:** only pushes to `issueorchestrator/<n>`, never the default branch, never force-pushes, and only opens draft PRs.
 - **Limits:** every run has hard limits on iterations, tokens and cost, and every command has a timeout that kills its whole process group.
 - **File access:** the agent's tools can't leave the checkout (`..`, absolute paths and symlinks out are rejected) and can't read or write `.git`, `.env*`, `*.pem`, `*.key` or your `ignorePaths`. Those files are also never committed, even if a command creates them.
-- **Secrets:** API keys and tokens never go into prompts, comments, traces or logs. Commands run with a clean environment that holds none of IssuePilot's secrets. The git token is passed per command and never written into the checkout.
+- **Secrets:** API keys and tokens never go into prompts, comments, traces or logs. Commands run with a clean environment that holds none of IssueOrchestrator's secrets. The git token is passed per command and never written into the checkout.
 - **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, and propose a draft PR that a human reviews.
-- **Known limit:** the built-in `local` sandbox runs allowlisted commands on the host with network access. For repos where untrusted people can change the test scripts, run IssuePilot in Action mode (a throwaway VM) or use a container sandbox plugin with networking off.
+- **Known limit:** the built-in `local` sandbox runs allowlisted commands on the host with network access. For repos where untrusted people can change the test scripts, run IssueOrchestrator in Action mode (a throwaway VM) or use a container sandbox plugin with networking off.
 
 Found a vulnerability? Please open a private security advisory on this repo rather than a public issue.
 
@@ -319,7 +324,7 @@ pnpm format
 
 The tests include an integration test that runs the real Octokit and Anthropic SDKs against a fake API server, and end-to-end build and fix flows against a real local git remote. No network or API keys are needed.
 
-Releases are cut from the Actions tab (**Release** workflow, enter a version). It publishes the bundled Action under `vX.Y.Z` and `vX`, and the Docker image to `ghcr.io/mohofo7/issue-pilot`.
+Releases are cut from the Actions tab (**Release** workflow, enter a version). It publishes the bundled Action under `vX.Y.Z` and `vX`, and the Docker image to `ghcr.io/mohofo7/issue-orchestrator`.
 
 ## License
 

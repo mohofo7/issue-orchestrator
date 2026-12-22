@@ -1,7 +1,7 @@
 import type { AgentTool } from "../agent/tools.js";
 import type {
   Command,
-  IssuePilotPlugin,
+  IssueOrchestratorPlugin,
   LlmProviderFactory,
   PluginApi,
   SandboxFactory,
@@ -40,7 +40,7 @@ export class PluginRegistry implements PluginApi {
     else this.tools.push(tool);
   }
 
-  async use(plugin: IssuePilotPlugin): Promise<void> {
+  async use(plugin: IssueOrchestratorPlugin): Promise<void> {
     await plugin.setup(this);
   }
 
@@ -48,18 +48,20 @@ export class PluginRegistry implements PluginApi {
     const value = map.get(name);
     if (!value) {
       const known = [...map.keys()].join(", ") || "none";
-      throw new Error(`Unknown ${kind} "${name}". Available: ${known}. Is its plugin listed in ISSUEPILOT_PLUGINS?`);
+      throw new Error(
+        `Unknown ${kind} "${name}". Available: ${known}. Is its plugin listed in ISSUEORCHESTRATOR_PLUGINS?`,
+      );
     }
     return value;
   }
 }
 
-function isPlugin(value: unknown): value is IssuePilotPlugin {
+function isPlugin(value: unknown): value is IssueOrchestratorPlugin {
   return (
     typeof value === "object" &&
     value !== null &&
-    typeof (value as IssuePilotPlugin).name === "string" &&
-    typeof (value as IssuePilotPlugin).setup === "function"
+    typeof (value as IssueOrchestratorPlugin).name === "string" &&
+    typeof (value as IssueOrchestratorPlugin).setup === "function"
   );
 }
 
@@ -73,7 +75,7 @@ export async function loadPlugins(registry: PluginRegistry, specifiers: string[]
     const mod: Record<string, unknown> = await import(specifier);
     const plugin = mod.default ?? mod.plugin;
     if (!isPlugin(plugin)) {
-      throw new Error(`"${specifier}" is not an IssuePilot plugin: export default { name, setup(api) }.`);
+      throw new Error(`"${specifier}" is not an IssueOrchestrator plugin: export default { name, setup(api) }.`);
     }
     await registry.use(plugin);
   }

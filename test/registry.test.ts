@@ -27,6 +27,6 @@ describe("plugins", () => {
   });
 
   it("rejects modules that aren't plugins", async () => {
-    await expect(loadPlugins(new PluginRegistry(), ["node:path"])).rejects.toThrow(/not an IssuePilot plugin/);
+    await expect(loadPlugins(new PluginRegistry(), ["node:path"])).rejects.toThrow(/not an IssueOrchestrator plugin/);
   });
 });

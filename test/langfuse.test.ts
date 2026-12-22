@@ -38,7 +38,7 @@ it("needs both keys", () => {
 
 it("exports one trace with spans, tool calls and generations, and links to it", async () => {
   const tracer = createLangfuseTracer({ publicKey: "pk-lf-test", secretKey: "sk-lf-test", baseUrl });
-  const trace = await tracer.startTrace("issuepilot.build", { repo: "acme/demo", issue: 4 });
+  const trace = await tracer.startTrace("issueorchestrator.build", { repo: "acme/demo", issue: 4 });
   expect(trace.url).toMatch(new RegExp(`^${baseUrl}/project/proj_1/traces/[0-9a-f]{32}$`));
 
   await trace.span("read_issue", async () => "ok");
@@ -62,7 +62,7 @@ it("exports one trace with spans, tool calls and generations, and links to it", 
   const otel = exported.filter((e) => e.path.includes("/otel/"));
   expect(otel.length).toBeGreaterThan(0);
   const all = otel.map((e) => e.body).join("");
-  for (const name of ["issuepilot.build", "read_issue", "tool:read_file", "tool:run_command", "llm:1", "boom"]) {
+  for (const name of ["issueorchestrator.build", "read_issue", "tool:read_file", "tool:run_command", "llm:1", "boom"]) {
     expect(all, name).toContain(name);
   }
   expect(otel[0]!.auth).toBe(`Basic ${Buffer.from("pk-lf-test:sk-lf-test").toString("base64")}`);

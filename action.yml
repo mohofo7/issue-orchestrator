@@ -18,7 +18,7 @@ inputs:
     description: Custom endpoint for an OpenAI-compatible server, for example https://openrouter.ai/api/v1.
     required: false
   model:
-    description: Default model. Repos can override it in .github/issuepilot.yml.
+    description: Default model. Repos can override it in .github/issueorchestrator.yml.
     required: false
   tracer:
     description: Tracing backend, "none" or "langfuse".
@@ -36,7 +36,7 @@ inputs:
     description: Where the build agent runs.
     default: local
   plugins:
-    description: Comma-separated npm packages with extra IssuePilot plugins (must be installed in the workflow).
+    description: Comma-separated npm packages with extra IssueOrchestrator plugins (must be installed in the workflow).
     required: false
 runs:
   using: node24
