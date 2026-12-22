@@ -9,10 +9,7 @@
 
 <sub>The demo was recorded when the project was called IssuePilot.</sub>
 
-**See it in action:** [issueorchestrator-demo](https://github.com/mohofo7/issueorchestrator-demo) is a small JS library run by IssueOrchestrator in Action mode. Follow [issue #1](https://github.com/mohofo7/issueorchestrator-demo/issues/1) from spec to [draft PR #4](https://github.com/mohofo7/issueorchestrator-demo/pull/4) and its `/fix` review thread.
-
-> [!IMPORTANT]
-> **Upgrading from IssuePilot (v0.1.x)?** The old names no longer work. In each repo, use `uses: mohofo7/issue-orchestrator@v0` and rename `.github/issuepilot.yml` to `.github/issueorchestrator.yml`. Servers: rename the `ISSUEPILOT_*` variables to `ISSUEORCHESTRATOR_*` and pull `ghcr.io/mohofo7/issue-orchestrator`. `/fix` doesn't work on draft PRs opened from `issuepilot/*` branches, so finish those first.
+**See it in action:** [issue-orchestrator-demo](https://github.com/mohofo7/issue-orchestrator-demo) is a small JS library run by IssueOrchestrator in Action mode. Follow [issue #1](https://github.com/mohofo7/issue-orchestrator-demo/issues/1) from spec to [draft PR #4](https://github.com/mohofo7/issue-orchestrator-demo/pull/4) and its `/fix` review thread.
 
 - **Spec first.** Add the `ai:spec` label and IssueOrchestrator comments with a goal, approach, files to change, acceptance criteria and risks.
 - **Draft PRs, never pushes to main.** `/approve` makes it implement the spec in an isolated checkout, run your tests, and open a **draft** PR.
