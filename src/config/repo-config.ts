@@ -70,7 +70,8 @@ export function mergeRepoConfig(layers: RepoConfigInput[]): RepoConfig {
   return repoConfigSchema.parse(merged);
 }
 
-export type ParsedRepoConfig = { ok: true; config: RepoConfig } | { ok: false; error: string };
+export type ParsedRepoConfig =
+  { ok: true; config: RepoConfig; /** Only what the file sets. */ raw: RepoConfigInput } | { ok: false; error: string };
 
 /**
  * Parses the YAML text of .github/issueorchestrator.yml. `null` means the file
@@ -85,5 +86,6 @@ export function parseRepoConfig(text: string | null, base: RepoConfigInput[] = [
   }
   const result = repoConfigSchema.safeParse(raw);
   if (!result.success) return { ok: false, error: z.prettifyError(result.error) };
-  return { ok: true, config: mergeRepoConfig([...base, raw as RepoConfigInput]) };
+  const fromFile = raw as RepoConfigInput;
+  return { ok: true, config: mergeRepoConfig([...base, fromFile]), raw: fromFile };
 }
