@@ -7,9 +7,7 @@
 
 ![IssueOrchestrator demo: a labeled issue gets a spec, /approve opens a draft PR, and a /fix review comment updates the branch](docs/demo.gif)
 
-<sub>The demo was recorded when the project was called IssuePilot.</sub>
-
-**See it in action:** [issue-orchestrator-demo](https://github.com/mohofo7/issue-orchestrator-demo) is a small JS library run by IssueOrchestrator in Action mode. Follow [issue #1](https://github.com/mohofo7/issue-orchestrator-demo/issues/1) from spec to [draft PR #4](https://github.com/mohofo7/issue-orchestrator-demo/pull/4) and its `/fix` review thread.
+**See it in action:** [issue-orchestrator-demo](https://github.com/mohofo7/issue-orchestrator-demo) is a small JS library run by IssueOrchestrator in Action mode. Follow [issue #6](https://github.com/mohofo7/issue-orchestrator-demo/issues/6) from spec to [draft PR #7](https://github.com/mohofo7/issue-orchestrator-demo/pull/7) and its `/fix` review thread.
 
 - **Spec first.** Add the `ai:spec` label and IssueOrchestrator comments with a goal, approach, files to change, acceptance criteria and risks.
 - **Draft PRs, never pushes to main.** `/approve` makes it implement the spec in an isolated checkout, run your tests, and open a **draft** PR.
