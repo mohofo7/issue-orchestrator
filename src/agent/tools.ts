@@ -14,6 +14,8 @@ export interface AgentTool<S extends z.ZodType = z.ZodType> {
   name: string;
   description: string;
   schema: S;
+  /** JSON Schema to show the model instead of one made from `schema`, for tools defined elsewhere (MCP). */
+  inputSchema?: Record<string, unknown>;
   run(input: z.infer<S>, ctx: ToolContext): Promise<string>;
 }
 
@@ -173,7 +175,7 @@ export function formatExec(
 export const builtinTools: AgentTool<any>[] = [readFileTool, writeFileTool, listFilesTool, searchTool, runCommandTool];
 
 export function toToolSpec(tool: AgentTool): ToolSpec {
-  const inputSchema = z.toJSONSchema(tool.schema) as Record<string, unknown>;
+  const inputSchema = { ...(tool.inputSchema ?? z.toJSONSchema(tool.schema)) } as Record<string, unknown>;
   delete inputSchema.$schema; // providers want a plain object schema
   return { name: tool.name, description: tool.description, inputSchema };
 }
