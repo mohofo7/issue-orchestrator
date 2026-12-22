@@ -2,6 +2,7 @@ node_modules
 dist
 action-dist
 coverage
+data
 .git
 .env
 *.pem

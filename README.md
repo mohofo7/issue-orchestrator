@@ -15,7 +15,8 @@
 - **Observable.** Each run is a [Langfuse](https://langfuse.com) trace: every step, tool call and model call, with tokens, cost, latency and errors.
 - **Your models.** Claude (default `claude-sonnet-5-5`), OpenAI, or any OpenAI-compatible server (OpenRouter, Ollama, vLLM...).
 - **Runs where you want.** As a GitHub Action with no server, or as a GitHub App on any host (Docker, Fly.io, Railway, a VPS).
-- **Pluggable.** Swap the model provider, sandbox, tracer, agent tools or commands with small plugins.
+- **Managed in the browser.** An optional [dashboard](#dashboard) for config, prompts, skills and MCP servers, with GitHub sign-in.
+- **Pluggable.** Swap the model provider, sandbox, tracer, database, agent tools or commands with small plugins.
 
 ## Contents
 
@@ -23,6 +24,7 @@
 - [Quick start: GitHub Action](#quick-start-github-action)
 - [Self-hosting: GitHub App](#self-hosting-github-app)
 - [Configuration](#configuration)
+- [Dashboard](#dashboard)
 - [Tracing](#tracing)
 - [Plugins](#plugins)
 - [Architecture](#architecture)
@@ -92,9 +94,9 @@ Run IssueOrchestrator as your own GitHub App on any server. Comments come from y
 
 ### 1. Register the GitHub App
 
-Open this link, replace the webhook URL with your server's address, and create the app. It pre-fills the minimal permissions and events:
+Open this link, replace `YOUR-HOST` in the webhook URL and the callback URL with your server's address, and create the app. It pre-fills the minimal permissions and events:
 
-[**Register IssueOrchestrator as a GitHub App**](https://github.com/settings/apps/new?name=IssueOrchestrator&url=https://github.com/mohofo7/issue-orchestrator&webhook_active=true&webhook_url=https://YOUR-HOST/api/github/webhooks&contents=write&issues=write&pull_requests=write&metadata=read&events[]=issues&events[]=issue_comment&events[]=pull_request_review_comment)
+[**Register IssueOrchestrator as a GitHub App**](https://github.com/settings/apps/new?name=IssueOrchestrator&url=https://github.com/mohofo7/issue-orchestrator&webhook_active=true&webhook_url=https://YOUR-HOST/api/github/webhooks&callback_urls[]=https://YOUR-HOST/dashboard/callback&contents=write&issues=write&pull_requests=write&metadata=read&events[]=issues&events[]=issue_comment&events[]=pull_request_review_comment)
 
 | Permission    | Access         | Why                                                    |
 | ------------- | -------------- | ------------------------------------------------------ |
@@ -109,11 +111,12 @@ Then:
 
 - Set a **webhook secret** (any long random string) and keep it for `GITHUB_WEBHOOK_SECRET`.
 - Note the **App ID**, and generate a **private key** (`.pem`).
+- For the [dashboard](#dashboard), also note the **Client ID** and generate a **client secret**.
 - Install the app on the repos you want (app settings → Install App).
 
 ### 2. Run it
 
-IssueOrchestrator is a plain Node.js server in a Docker image. It needs Node 22 and `git`, and listens on `PORT` (default 3000).
+IssueOrchestrator is a plain Node.js server in a Docker image. It needs Node 22.13 or later and `git`, and listens on `PORT` (default 3000).
 
 | Variable                                                          | Required | Description                                                            |
 | ----------------------------------------------------------------- | -------- | ---------------------------------------------------------------------- |
@@ -129,12 +132,12 @@ IssueOrchestrator is a plain Node.js server in a Docker image. It needs Node 22 
 | `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages                                        |
 | `GITHUB_API_URL`                                                  | no       | For GitHub Enterprise Server, e.g. `https://github.example.com/api/v3` |
 
-See [`.env.example`](.env.example) for the full list.
+The [dashboard](#dashboard) has its own variables. See [`.env.example`](.env.example) for the full list.
 
 **Docker, on any server**
 
 ```bash
-docker run -d -p 3000:3000 --env-file .env --restart unless-stopped ghcr.io/mohofo7/issue-orchestrator:latest
+docker run -d -p 3000:3000 --env-file .env -v issueorchestrator-data:/data --restart unless-stopped ghcr.io/mohofo7/issue-orchestrator:latest
 ```
 
 Put it behind HTTPS (Caddy, nginx, a cloud load balancer) and point the app's webhook to `https://<your-host>/api/github/webhooks`. `GET /healthz` returns `ok`.
@@ -143,6 +146,7 @@ Put it behind HTTPS (Caddy, nginx, a cloud load balancer) and point the app's we
 
 ```bash
 fly launch --copy-config --no-deploy        # uses fly.toml from this repo
+fly volumes create data --size 1            # keeps the dashboard's database
 fly secrets set GITHUB_APP_ID=... GITHUB_WEBHOOK_SECRET=... ANTHROPIC_API_KEY=... \
   GITHUB_PRIVATE_KEY="$(cat your-app.private-key.pem)"
 fly deploy
@@ -150,7 +154,7 @@ fly deploy
 
 **Railway**
 
-Create a project from this repo (New Project → Deploy from GitHub repo). Railway builds the `Dockerfile` using [`railway.json`](railway.json). Add the variables above, then generate a public domain for the webhook URL.
+Create a project from this repo (New Project → Deploy from GitHub repo). Railway builds the `Dockerfile` using [`railway.json`](railway.json). Add the variables above, then generate a public domain for the webhook URL. If you use the dashboard, attach a volume at `/data`, or set `ISSUEORCHESTRATOR_DATABASE_URL` to a Railway Postgres.
 
 **From source**
 
@@ -188,6 +192,38 @@ prompts:
 
 The file is validated with Zod. Unknown keys and out-of-range limits are rejected with an error comment on the issue, so a typo never fails silently. Commands run without a shell, so pipes, `&&` and inline env vars don't work: list each command on its own line.
 
+## Dashboard
+
+In server mode, IssueOrchestrator can serve settings pages at `https://<your-host>/dashboard`, so people can change how it works without a pull request. Action mode uses the yml file only.
+
+![The dashboard's page for one repository](docs/dashboard.png)
+
+| Page        | What you manage                                                                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Config      | The same fields as `.github/issueorchestrator.yml`                                                                                               |
+| Prompts     | Extra instructions for specs and builds. The built-in prompts stay fixed, because they hold the safety rules                                     |
+| Skills      | Named instructions with a description of when to use them. The agent loads one during a build or `/fix` when the work calls for it               |
+| MCP servers | Remote tools for the agent, over Streamable HTTP. Each server is off until you choose the repos that may use it and the tools the agent may call |
+
+**Set it up**
+
+1. In your GitHub App's settings, add the callback URL `https://<your-host>/dashboard/callback` and generate a client secret. The app needs no new permissions.
+2. Set these variables and restart:
+
+| Variable                         | Required | Description                                                                                            |
+| -------------------------------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `GITHUB_CLIENT_ID`               | yes      | The app's client ID. Setting it turns the dashboard on                                                 |
+| `GITHUB_CLIENT_SECRET`           | yes      | The app's client secret                                                                                |
+| `ISSUEORCHESTRATOR_SECRET`       | yes      | At least 32 random characters (`openssl rand -hex 32`). Encrypts MCP credentials, so keep it unchanged |
+| `ISSUEORCHESTRATOR_ADMINS`       | no       | Comma-separated GitHub logins that manage the defaults and MCP servers                                 |
+| `ISSUEORCHESTRATOR_DATABASE_URL` | no       | `sqlite:<path>` (default `sqlite:data/issueorchestrator.db`, or `/data` in Docker) or `postgres://...` |
+
+The dashboard needs HTTPS, except on `localhost`.
+
+**Who can change what.** Repo admins manage their own repo's config, prompts and skills. The logins in `ISSUEORCHESTRATOR_ADMINS` manage the defaults for every repo, shared skills and all MCP servers.
+
+**Which setting wins.** Field by field, from weakest to strongest: built-in defaults, dashboard defaults, the repo's dashboard settings, the repo's yml file. A page shows what applies when a field is blank and which fields the yml overrides. A repo skill replaces a shared skill with the same name.
+
 ## Tracing
 
 Set `ISSUEORCHESTRATOR_TRACER=langfuse` with `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` (or the `tracer` and `langfuse-*` inputs in Action mode). Langfuse Cloud and self-hosted Langfuse both work; set `LANGFUSE_BASE_URL` for self-hosted.
@@ -210,7 +246,8 @@ Every moving part is a small interface in [`src/plugins/types.ts`](src/plugins/t
 | LLM provider    | `anthropic`, `openai` (+ compatible)                             | Bedrock, Vertex, a local model server          |
 | Sandbox         | `local` (temp dir on the host)                                   | Docker with `--network none`, E2B, Firecracker |
 | Tracer          | `none`, `langfuse`                                               | OpenTelemetry, Datadog                         |
-| Agent tool      | `read_file`, `write_file`, `list_files`, `search`, `run_command` | Code search, docs lookup, MCP servers          |
+| Settings store  | `sqlite`, `postgres`                                             | MySQL, DynamoDB                                |
+| Agent tool      | `read_file`, `write_file`, `list_files`, `search`, `run_command` | Code search, docs lookup                       |
 | Command         | `spec`, `build`, `fix`                                           | `/explain`, `/test`, triage on new issues      |
 
 A plugin is an npm package with a default export:
@@ -231,7 +268,7 @@ export default {
       },
     });
     // api.addProvider(name, factory), api.addSandbox(name, factory),
-    // api.addTracer(name, factory), api.addCommand(command)
+    // api.addTracer(name, factory), api.addStore(urlScheme, factory), api.addCommand(command)
   },
 } satisfies IssueOrchestratorPlugin;
 ```
@@ -251,6 +288,8 @@ flowchart LR
   S --> E[toIssueOrchestratorEvent]
   A --> E
   E --> O[Orchestrator<br/>repo config, write-access check,<br/>trace, error comments]
+  O <--> ST[(Settings store<br/>SQLite or Postgres)]
+  D[Dashboard<br/>GitHub sign-in] --> ST
   O --> C{Command}
   C -->|ai:spec| SP[Spec]
   C -->|/approve, ai:build| B[Build]
@@ -262,6 +301,7 @@ flowchart LR
   L <--> M[LLM provider]
   L <--> T[Tools]
   T --> SB
+  T --> MCP[MCP servers]
   SE --> G[Stage, check, commit, push]
   SP --> GH[(GitHub API)]
   G --> GH
@@ -274,10 +314,12 @@ src/
   server.ts       HTTP server + webhook routing
   core/           events, orchestrator, agent session, git, repo context, comments
   commands/       spec, build, fix
-  agent/          the agent loop and its tools
+  agent/          the agent loop, its tools, skills and MCP
   llm/            anthropic, openai, pricing
   sandbox/        local sandbox and process runner
   tracing/        none, langfuse
+  dashboard/      settings pages, GitHub sign-in
+  settings/       dashboard settings: SQLite, Postgres, encryption
   config/         operator config (env) and repo config (Zod)
   plugins/        extension interfaces and the registry
 ```
@@ -293,7 +335,10 @@ src/
 - **Spec as a checkpoint.** Building starts from the spec a human approved, so expensive agent runs only happen after a cheap review step. Only specs posted by a bot count, so a planted comment can't steer the build.
 - **Local sandbox by default.** A temp clone on the host needs no setup and works in the Action, where the runner is already a throwaway VM. On a shared server it's weaker isolation, which is why the sandbox is a plugin point.
 - **Cost estimates are approximate.** Costs come from a small built-in price table. Unknown models (most OpenAI-compatible ones) show tokens but no cost, and the cost limit can't apply to them, though the token limit still does.
-- **No database (yet).** All state lives on GitHub: labels, comments, branches and PRs. That keeps self-hosting to one container. The dashboard planned next adds an optional database for server mode.
+- **State lives on GitHub.** Labels, comments, branches and PRs hold all run state, so there is nothing to keep in sync. Only the optional dashboard has a database, and it holds settings only.
+- **Node's built-in SQLite.** No native module to compile and no second container. Node 22 still marks it experimental and prints a warning at startup. Postgres is there for people who prefer it.
+- **Server-rendered pages, no frontend framework.** The dashboard is a few forms. Plain HTML needs no second build and no API, and with no scripts at all the content security policy can block them outright.
+- **Remote MCP servers only.** A local (stdio) MCP server is a command that runs on the host, which a settings page shouldn't be able to start. An unreachable server stops the run with a clear error before any tokens are spent.
 
 ## Security
 
@@ -304,7 +349,10 @@ src/
 - **Limits:** every run has hard limits on iterations, tokens and cost, and every command has a timeout that kills its whole process group.
 - **File access:** the agent's tools can't leave the checkout (`..`, absolute paths and symlinks out are rejected) and can't read or write `.git`, `.env*`, `*.pem`, `*.key` or your `ignorePaths`. Those files are also never committed, even if a command creates them.
 - **Secrets:** API keys and tokens never go into prompts, comments, traces or logs. Commands run with a clean environment that holds none of IssueOrchestrator's secrets. The git token is passed per command and never written into the checkout.
-- **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, and propose a draft PR that a human reviews.
+- **Dashboard access:** people sign in with GitHub (OAuth with PKCE), and admin rights on the repo are checked with GitHub on every request. The user's GitHub token is used once at sign-in and not stored. Sessions last 8 hours and end when the server restarts.
+- **MCP credentials:** encrypted in the database with AES-256-GCM and never shown again. A saved credential can't be sent to a new address without entering it again.
+- **MCP tools:** the agent can pass anything it has read in the repo to a tool you allow, and a tool's output can try to steer it. Allow only servers you trust, and prefer read-only tools.
+- **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, call the MCP tools you allowed, and propose a draft PR that a human reviews.
 - **Known limit:** the built-in `local` sandbox runs allowlisted commands on the host with network access. For repos where untrusted people can change the test scripts, run IssueOrchestrator in Action mode (a throwaway VM) or use a container sandbox plugin with networking off.
 
 Found a vulnerability? Please open a private security advisory on this repo rather than a public issue.
@@ -317,7 +365,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 pnpm format
 ```
 
-The tests include an integration test that runs the real Octokit and Anthropic SDKs against a fake API server, and end-to-end build and fix flows against a real local git remote. No network or API keys are needed.
+The tests include an integration test that runs the real Octokit and Anthropic SDKs against a fake API server, and end-to-end build and fix flows against a real local git remote. No network or API keys are needed. Set `TEST_POSTGRES_URL` to also test the Postgres store.
 
 Releases are cut from the Actions tab (**Release** workflow, enter a version). It publishes the bundled Action under `vX.Y.Z` and `vX`, and the Docker image to `ghcr.io/mohofo7/issue-orchestrator`.
 
