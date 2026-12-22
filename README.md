@@ -5,7 +5,7 @@
 [![CI](https://github.com/mohofo7/issue-pilot/actions/workflows/ci.yml/badge.svg)](https://github.com/mohofo7/issue-pilot/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-<!-- DEMO GIF: issue -> spec -> draft PR -> Langfuse trace. Added with the demo repo. -->
+![IssuePilot demo: a labeled issue gets a spec, /approve opens a draft PR, and a /fix review comment updates the branch](docs/demo.gif)
 
 **See it in action:** [issuepilot-demo](https://github.com/mohofo7/issuepilot-demo) is a small JS library run by IssuePilot in Action mode. Follow [issue #1](https://github.com/mohofo7/issuepilot-demo/issues/1) from spec to [draft PR #4](https://github.com/mohofo7/issuepilot-demo/pull/4) and its `/fix` review thread.
 
