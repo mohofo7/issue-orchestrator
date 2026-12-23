@@ -1,6 +1,6 @@
 import type { LlmProvider, LlmRequest, LlmResponse, ToolCall } from "../../src/plugins/types.js";
 
-export type Step = { text?: string; toolCalls?: Omit<ToolCall, "id">[]; usage?: [number, number] };
+export type Step = { text?: string; toolCalls?: Omit<ToolCall, "id">[]; usage?: [number, number]; cutOff?: boolean };
 
 /** A fake model that plays back a fixed list of responses and records the requests it got. */
 export function scriptedLlm(steps: Step[]): LlmProvider & { requests: LlmRequest[] } {
@@ -17,7 +17,7 @@ export function scriptedLlm(steps: Step[]): LlmProvider & { requests: LlmRequest
         text: step.text ?? "",
         toolCalls,
         model: request.model,
-        stopReason: toolCalls.length ? "tool_use" : "end",
+        stopReason: step.cutOff ? "max_tokens" : toolCalls.length ? "tool_use" : "end",
         usage: { inputTokens: step.usage?.[0] ?? 100, outputTokens: step.usage?.[1] ?? 10 },
       };
     },

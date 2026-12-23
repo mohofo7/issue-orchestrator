@@ -21,6 +21,14 @@ export const ALWAYS_IGNORED = [
 ];
 
 const model = z.string().min(1);
+/** Off isn't possible on every model. When not set, the model decides. */
+const thinking = z.enum(["on", "off"]);
+/** How much work the model puts into a response. When not set, the model's own default applies. */
+const effort = z.enum(["low", "medium", "high", "xhigh", "max"]);
+/** The limit for one model response, thinking included. */
+const maxOutputTokens = z.number().int().min(1_000).max(128_000);
+/** How long Claude keeps the prompt of the agent loop cached between calls. */
+const cache = z.enum(["5m", "1h", "off"]);
 /** Glob patterns the agent never reads, on top of the built-in secret patterns. */
 const ignorePaths = z.array(z.string().min(1));
 /** Shell commands the agent may run, matched exactly (for example "npm test"). */
@@ -30,12 +38,16 @@ const maxIterations = z.number().int().min(1).max(100);
 const maxTokensPerRun = z.number().int().min(10_000).max(5_000_000);
 const maxCostUsd = z.number().positive().max(50);
 
-/** The spec step is a single model call without tools, so it has no limits or commands to set. */
-const specStep = z.object({ model, ignorePaths }).partial().strict().prefault({});
+/** The spec step is a single model call without tools, so it has no run limits, commands or cache to set. */
+const specStep = z.object({ model, thinking, effort, maxOutputTokens, ignorePaths }).partial().strict().prefault({});
 
 const agentStep = z
   .object({
     model,
+    thinking,
+    effort,
+    maxOutputTokens,
+    cache,
     ignorePaths,
     allowedCommands,
     commandTimeoutSeconds,
@@ -60,6 +72,10 @@ export const repoConfigSchema = z
   .object({
     /** Model name for the configured provider. Defaults to the server's model. */
     model: model.optional(),
+    thinking: thinking.optional(),
+    effort: effort.optional(),
+    maxOutputTokens: maxOutputTokens.default(16_000),
+    cache: cache.default("5m"),
     /** Labels and commands that trigger IssueOrchestrator. */
     triggers: z
       .object({
@@ -128,6 +144,25 @@ export type StepConfig = RepoConfig & {
   /** The only skills the agent may load. All of them when not set. */
   skills?: string[];
 };
+
+/** Settings from the repo config. A provider that can't apply one may ignore it, except `maxTokens`. */
+export interface ModelSettings {
+  /** The limit for this response, thinking included. */
+  maxTokens: number;
+  /** Not set: the model's default. */
+  thinking?: "on" | "off";
+  /** Not set: the model's default. */
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  /** How long to cache the prompt. Not set: don't ask for caching. */
+  cache?: "5m" | "1h" | "off";
+}
+
+/** The settings every model call of a step uses. Caching is separate: it only helps the agent loop. */
+export const modelSettings = ({ thinking, effort, maxOutputTokens }: RepoConfig): ModelSettings => ({
+  maxTokens: maxOutputTokens,
+  thinking,
+  effort,
+});
 
 export const defaultRepoConfig: RepoConfig = repoConfigSchema.parse({});
 

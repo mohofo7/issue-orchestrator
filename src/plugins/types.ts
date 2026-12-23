@@ -5,12 +5,14 @@
  */
 import type { IssueOrchestratorEvent } from "../core/events.js";
 import type { McpCredentials } from "../config/mcp-credentials.js";
-import type { RepoConfig, StepConfig } from "../config/repo-config.js";
+import type { ModelSettings, RepoConfig, StepConfig } from "../config/repo-config.js";
 import type { GitHubClient } from "../github/client.js";
 import type { Logger } from "../core/logger.js";
 import type { AgentTool } from "../agent/tools.js";
 
 // ---------- LLM providers ----------
+
+export type { ModelSettings };
 
 export interface ToolCall {
   id: string;
@@ -41,17 +43,21 @@ export interface ToolSpec {
   inputSchema: Record<string, unknown>;
 }
 
-export interface LlmRequest {
+export interface LlmRequest extends ModelSettings {
   model: string;
   system: string;
   messages: ChatMessage[];
-  maxTokens: number;
   tools?: ToolSpec[];
 }
 
 export interface TokenUsage {
+  /** All input tokens, cached ones included. */
   inputTokens: number;
   outputTokens: number;
+  /** The part of `inputTokens` read from the prompt cache. */
+  cacheReadTokens?: number;
+  /** The part of `inputTokens` written to the prompt cache. */
+  cacheWriteTokens?: number;
 }
 
 export interface LlmResponse {

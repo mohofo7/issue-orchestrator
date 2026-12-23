@@ -90,15 +90,28 @@ export function createLangfuseTracer(options: LangfuseOptions): Tracer {
         },
 
         generation(genName: string, request: LlmRequest, response: LlmResponse, costUsd, startedAt) {
+          const { inputTokens, outputTokens, cacheReadTokens = 0, cacheWriteTokens = 0 } = response.usage;
           const gen = startObservation(
             genName,
             {
               model: response.model,
               input: [{ role: "system", content: request.system }, ...request.messages],
               output: { text: response.text, toolCalls: response.toolCalls },
-              usageDetails: { input: response.usage.inputTokens, output: response.usage.outputTokens },
+              // Langfuse adds these up, so cached tokens must not be in `input` too.
+              usageDetails: {
+                input: inputTokens - cacheReadTokens - cacheWriteTokens,
+                output: outputTokens,
+                ...(cacheReadTokens ? { cache_read_input_tokens: cacheReadTokens } : {}),
+                ...(cacheWriteTokens ? { cache_creation_input_tokens: cacheWriteTokens } : {}),
+              },
               ...(costUsd !== undefined ? { costDetails: { total: costUsd } } : {}),
-              metadata: { stopReason: response.stopReason, maxTokens: request.maxTokens },
+              metadata: {
+                stopReason: response.stopReason,
+                maxTokens: request.maxTokens,
+                ...(request.thinking ? { thinking: request.thinking } : {}),
+                ...(request.effort ? { effort: request.effort } : {}),
+                ...(request.cache ? { cache: request.cache } : {}),
+              },
             },
             { asType: "generation", parentSpanContext: parent(), startTime: startedAt },
           );

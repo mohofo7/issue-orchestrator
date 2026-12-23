@@ -14,6 +14,7 @@ import { createGitHubClient } from "../src/github/client.js";
 import { createAnthropicProvider } from "../src/llm/anthropic.js";
 import { localSandbox } from "../src/sandbox/local.js";
 import { noopTracer } from "../src/tracing/noop.js";
+import { sendAnthropicStream } from "./helpers/anthropic-sse.js";
 
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 const files: Record<string, string> = {
@@ -42,7 +43,7 @@ beforeAll(async () => {
 
     if (route === "POST /v1/messages") {
       anthropicBodies.push(JSON.parse(await readBody(req)));
-      return send(200, {
+      return sendAnthropicStream(res, {
         id: "msg_1",
         type: "message",
         role: "assistant",

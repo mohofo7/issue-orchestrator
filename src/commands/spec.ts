@@ -1,3 +1,4 @@
+import { modelSettings } from "../config/repo-config.js";
 import { formatFooter, SPEC_MARKER } from "../core/comments.js";
 import { gatherRepoContext } from "../core/repo-context.js";
 import { estimateCostUsd } from "../llm/pricing.js";
@@ -23,12 +24,17 @@ export const specCommand: Command = {
       model,
       system: SPEC_SYSTEM_PROMPT,
       messages: [{ role: "user" as const, content: buildSpecPrompt(issue, context, config.prompts.spec) }],
-      maxTokens: 16_000,
+      ...modelSettings(config),
     };
     const startedAt = new Date();
     const response = await llm.generate(request);
     const costUsd = estimateCostUsd(model, response.usage);
     trace.generation("generate_spec", request, response, costUsd, startedAt);
+
+    const cutOff = response.stopReason === "max_tokens";
+    if (cutOff && !response.text) {
+      throw new Error("The model used all of `maxOutputTokens` before it wrote the spec. Raise it, or lower `effort`.");
+    }
 
     const footer = formatFooter({
       model: response.model,
@@ -42,6 +48,7 @@ export const specCommand: Command = {
       "### 🧭 IssueOrchestrator spec",
       "",
       response.text,
+      ...(cutOff ? ["", "⚠️ This spec is cut off: the response hit `maxOutputTokens`."] : []),
       "",
       "---",
       `To build this, comment \`/approve\` or add the \`${config.triggers.buildLabel}\` label.`,

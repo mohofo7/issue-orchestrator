@@ -139,13 +139,13 @@ model: shared
 prompts: { build: Build it well., fix: Fix it fast. }
 steps:
   build: { model: big, maxIterations: 9 }
-  fix: { model: small, maxIterations: 1, allowedCommands: [git status] }
+  fix: { model: small, maxIterations: 1, effort: high, cache: 1h, maxOutputTokens: 32000, allowedCommands: [git status] }
 `,
     );
     const { rt, llm } = runtime([{ toolCalls: [{ name: "list_files", input: {} }] }]);
     await handleEvent(rt, github, reviewComment);
 
-    expect(llm.requests.map((r) => r.model)).toEqual(["small"]);
+    expect(llm.requests).toMatchObject([{ model: "small", effort: "high", cache: "1h", maxTokens: 32_000 }]);
     const task = llm.requests[0]!.messages[0]!;
     expect(task.role === "user" && task.content).toMatch(/- git status[^]*Fix it fast\./);
     expect(task.role === "user" && task.content).not.toContain("Build it well.");

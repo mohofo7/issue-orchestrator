@@ -73,6 +73,12 @@ export function createOpenAiProvider(options: LlmProviderOptions): LlmProvider {
         messages: toOpenAiMessages(request.system, request.messages),
         // OpenAI's own API wants max_completion_tokens; most compatible servers still read max_tokens.
         ...(isOfficialApi ? { max_completion_tokens: request.maxTokens } : { max_tokens: request.maxTokens }),
+        // `cache` isn't used here: OpenAI caches prompts on its own.
+        ...(request.thinking === "off"
+          ? { reasoning_effort: "none" as const }
+          : request.effort
+            ? { reasoning_effort: request.effort }
+            : {}),
         ...(request.tools?.length
           ? {
               tools: request.tools.map((t) => ({
@@ -95,6 +101,8 @@ export function createOpenAiProvider(options: LlmProviderOptions): LlmProvider {
         usage: {
           inputTokens: completion.usage?.prompt_tokens ?? 0,
           outputTokens: completion.usage?.completion_tokens ?? 0,
+          cacheReadTokens: completion.usage?.prompt_tokens_details?.cached_tokens ?? 0,
+          cacheWriteTokens: completion.usage?.prompt_tokens_details?.cache_write_tokens ?? 0,
         },
       };
     },
