@@ -4,6 +4,7 @@
  * ISSUEORCHESTRATOR_PLUGINS (see ./registry.ts).
  */
 import type { IssueOrchestratorEvent } from "../core/events.js";
+import type { McpCredentials } from "../config/mcp-credentials.js";
 import type { RepoConfig } from "../config/repo-config.js";
 import type { GitHubClient } from "../github/client.js";
 import type { Logger } from "../core/logger.js";
@@ -148,6 +149,8 @@ export interface CommandContext {
   /** Tools the build agent can use: the built-ins plus any added by plugins. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tools: AgentTool<any>[];
+  /** Auth headers for MCP servers by origin. Not set when MCP servers are off (server mode). */
+  mcpCredentials?: McpCredentials;
   trace: Trace;
   log: Logger;
 }

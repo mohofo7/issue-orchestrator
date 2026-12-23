@@ -1,4 +1,5 @@
 import { defaultRepoConfig, parseRepoConfig, REPO_CONFIG_PATH } from "../config/repo-config.js";
+import type { McpCredentials } from "../config/mcp-credentials.js";
 import type { GitHubClient } from "../github/client.js";
 import type { AgentTool } from "../agent/tools.js";
 import type { Command, LlmProvider, Sandbox, Tracer } from "../plugins/types.js";
@@ -14,6 +15,8 @@ export interface Runtime {
   sandbox: Sandbox;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tools: AgentTool<any>[];
+  /** Set in Action mode, which turns MCP servers on. A shared server must not connect to addresses that repos choose. */
+  mcpCredentials?: McpCredentials;
   log: Logger;
 }
 
@@ -68,6 +71,7 @@ export async function handleEvent(
         model,
         sandbox: runtime.sandbox,
         tools: runtime.tools,
+        mcpCredentials: runtime.mcpCredentials,
         trace,
         log,
       });

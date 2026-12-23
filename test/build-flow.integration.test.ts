@@ -7,9 +7,10 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { builtinTools } from "../src/agent/tools.js";
 import { buildCommand } from "../src/commands/build.js";
+import { parseMcpCredentials } from "../src/config/mcp-credentials.js";
 import { SPEC_MARKER } from "../src/core/comments.js";
 import type { IssueOrchestratorEvent } from "../src/core/events.js";
 import { silentLogger } from "../src/core/logger.js";
@@ -17,6 +18,7 @@ import { handleEvent, type Runtime } from "../src/core/orchestrator.js";
 import type { Comment, GitHubClient } from "../src/github/client.js";
 import { localSandbox } from "../src/sandbox/local.js";
 import { noopTracer } from "../src/tracing/noop.js";
+import { startMcpServer } from "./helpers/mcp-server.js";
 import { scriptedLlm, type Step } from "./helpers/scripted-llm.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -36,7 +38,7 @@ beforeEach(async () => {
   git(seed, "push", "-q", remote, "main");
 });
 
-function fakeGitHub(comments: Comment[] = [], config: string | null = null) {
+function fakeGitHub(comments: Comment[] = [], config: string | null = null, files: Record<string, string> = {}) {
   const posted: string[] = [];
   const prs: { title: string; body: string; head: string; base: string; draft: boolean }[] = [];
   const github: GitHubClient = {
@@ -48,8 +50,8 @@ function fakeGitHub(comments: Comment[] = [], config: string | null = null) {
     },
     getPermission: async () => "write",
     getRepoInfo: async () => ({ defaultBranch: "main", cloneUrl: remote }),
-    listFiles: async () => [],
-    getFile: async (_r, path) => (path === ".github/issueorchestrator.yml" ? config : null),
+    listFiles: async () => Object.keys(files),
+    getFile: async (_r, path) => (path === ".github/issueorchestrator.yml" ? config : (files[path] ?? null)),
     findPullRequest: async () => null,
     createPullRequest: async (_r, pr) => {
       prs.push(pr);
@@ -183,4 +185,70 @@ it("explains how to let GitHub Actions open PRs", async () => {
   await handleEvent(rt, github, approve);
   expect(posted.at(-1)).toContain("Allow GitHub Actions to create and approve pull requests");
   expect(posted.at(-1)).toContain("`issueorchestrator/4`");
+});
+
+describe("skills and MCP servers", () => {
+  let mcp: Awaited<ReturnType<typeof startMcpServer>>;
+  let config: string;
+  beforeEach(async () => {
+    mcp = await startMcpServer("docs-token");
+    config = `mcpServers:\n  docs:\n    url: ${mcp.url}\n    tools: [docs.lookup, broken]`;
+  });
+  afterEach(() => mcp.close());
+
+  const skill = "---\nname: greetings\ndescription: When changing greetings\n---\nAlways say Ahoy.\n";
+  const skillFile = ".github/skills/greetings/SKILL.md";
+
+  it("gives the agent the repo's skills and only the allowed MCP tools", async () => {
+    const { github } = fakeGitHub([], config, { [skillFile]: skill, "docs/SKILL.md": "not a skill" });
+    const { rt, llm } = runtime([
+      {
+        toolCalls: [
+          { name: "load_skill", input: { name: "greetings" } },
+          { name: "load_skill", input: { name: "nope" } },
+          { name: "mcp__docs__docs_lookup", input: { term: "ahoy" } },
+          { name: "mcp__docs__broken", input: {} },
+          { name: "mcp__docs__delete_docs", input: {} },
+        ],
+      },
+      { text: "done" },
+    ]);
+    const mcpCredentials = parseMcpCredentials(`${mcp.url} Authorization: Bearer docs-token`);
+    await handleEvent({ ...rt, mcpCredentials }, github, approve);
+
+    const tools = llm.requests[0]!.tools!;
+    expect(tools.find((t) => t.name === "load_skill")!.description).toContain("- greetings: When changing greetings");
+    expect(tools.find((t) => t.name === "mcp__docs__docs_lookup")!.inputSchema).toMatchObject({ required: ["term"] });
+    const last = llm.requests[1]!.messages.at(-1)!;
+    expect(last.role === "tool" && last.results.map(({ content, isError }) => ({ content, isError }))).toEqual([
+      { content: expect.stringMatching(/^Always say Ahoy\./), isError: false },
+      { content: expect.stringContaining('No skill named "nope"'), isError: true },
+      { content: "ahoy: a friendly greeting", isError: false },
+      { content: "index is offline", isError: true },
+      { content: expect.stringContaining("Unknown tool"), isError: true }, // not in the config's tools
+    ]);
+  });
+
+  it.each([
+    [
+      "no credential for this address",
+      "https://other.test Authorization: Bearer docs-token",
+      /Couldn't connect to MCP server "docs"/,
+    ],
+    ["server mode", null, /only works when IssueOrchestrator runs as a GitHub Action/],
+  ])("stops before calling the model: %s", async (_name, credentials, message) => {
+    const { github, posted } = fakeGitHub([], config);
+    const { rt, llm } = runtime([{ text: "unused" }]);
+    const mcpCredentials = credentials === null ? undefined : parseMcpCredentials(credentials);
+    await handleEvent({ ...rt, mcpCredentials }, github, approve);
+    expect(llm.requests).toHaveLength(0);
+    expect(posted.at(-1)).toMatch(message);
+    expect(posted.join()).not.toContain("docs-token");
+  });
+
+  it("names a broken skill file", async () => {
+    const { github, posted } = fakeGitHub([], null, { [skillFile]: "no front matter" });
+    await handleEvent(runtime([{ text: "unused" }]).rt, github, approve);
+    expect(posted.at(-1)).toContain(`${skillFile} must start with front matter`);
+  });
 });
