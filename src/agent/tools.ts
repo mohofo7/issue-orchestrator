@@ -8,6 +8,8 @@ export interface ToolContext {
   isIgnored: (path: string) => boolean;
   allowedCommands: string[];
   commandTimeoutMs: number;
+  /** Added to the clean env of allowed commands. */
+  commandEnv?: Record<string, string>;
 }
 
 export interface AgentTool<S extends z.ZodType = z.ZodType> {
@@ -158,7 +160,7 @@ const runCommandTool: AgentTool<z.ZodObject<{ command: z.ZodString }>> = {
 };
 
 export function runAllowedCommand(ctx: ToolContext, command: string) {
-  return ctx.workspace.exec(command.trim().split(/\s+/), { timeoutMs: ctx.commandTimeoutMs });
+  return ctx.workspace.exec(command.trim().split(/\s+/), { timeoutMs: ctx.commandTimeoutMs, env: ctx.commandEnv });
 }
 
 export function formatExec(

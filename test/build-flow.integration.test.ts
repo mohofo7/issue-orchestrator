@@ -193,6 +193,24 @@ it("explains how to let GitHub Actions open PRs", async () => {
   expect(posted.at(-1)).toContain("`issueorchestrator/4`");
 });
 
+it("gives the operator's chosen variables to allowed commands, for the agent and the checks", async () => {
+  const command = "node -p process.env.DATABASE_URL";
+  const { github, prs } = fakeGitHub([], `allowedCommands: ['${command}']`);
+  const { rt, llm } = runtime([
+    {
+      toolCalls: [
+        { name: "write_file", input: { path: "a.txt", content: "a" } },
+        { name: "run_command", input: { command } },
+      ],
+    },
+    { text: "done" },
+  ]);
+  await handleEvent({ ...rt, commandEnv: { DATABASE_URL: "postgres://localhost/test" } }, github, approve);
+  const last = llm.requests[1]!.messages.at(-1)!;
+  expect(last.role === "tool" && last.results[1]!.content).toContain("postgres://localhost/test");
+  expect(prs[0]!.body).toContain("postgres://localhost/test");
+});
+
 describe("skills and MCP servers", () => {
   let mcp: Awaited<ReturnType<typeof startMcpServer>>;
   let config: string;

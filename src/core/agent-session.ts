@@ -82,6 +82,7 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
       isIgnored,
       allowedCommands: config.allowedCommands,
       commandTimeoutMs: config.commandTimeoutSeconds * 1000,
+      commandEnv: ctx.commandEnv,
     };
     const run = await runStepAgent(ctx, { system: BUILD_SYSTEM_PROMPT, task: options.task, tools, toolContext });
 

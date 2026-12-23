@@ -26,6 +26,8 @@ export interface Runtime {
   tools: AgentTool<any>[];
   /** Set in Action mode, which turns MCP servers on. A shared server must not connect to addresses that repos choose. */
   mcpCredentials?: McpCredentials;
+  /** Extra environment variables for allowed commands, chosen by the operator. */
+  commandEnv?: Record<string, string>;
   log: Logger;
 }
 
@@ -111,6 +113,7 @@ export async function handleEvent(
         sandbox: runtime.sandbox,
         tools: runtime.tools,
         mcpCredentials: runtime.mcpCredentials,
+        commandEnv: runtime.commandEnv,
         trace,
         log,
       });

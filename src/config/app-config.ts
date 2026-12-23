@@ -17,6 +17,8 @@ export const appConfigSchema = z.object({
   tracer: z.string().min(1).default("none"),
   sandbox: z.string().min(1).default("local"),
   plugins: z.array(z.string().min(1)).default([]),
+  /** Names of environment variables that the commands a repo allows may see. */
+  commandEnv: z.array(z.string().min(1)).default([]),
 });
 
 export type AppConfig = z.infer<typeof appConfigSchema>;
@@ -39,6 +41,26 @@ export function splitList(value: string | undefined): string[] {
     .filter(Boolean);
 }
 
+/** Settings and secrets of IssueOrchestrator itself and of the runner, by name. */
+const OWN_VARIABLES = /^(GITHUB_|ACTIONS_|INPUT_|ISSUEORCHESTRATOR_|LANGFUSE_|ANTHROPIC_API_KEY$|OPENAI_API_KEY$)/i;
+
+/** Looks up the variables the operator chose. Errors never include a value, or an entry that may hold one. */
+export function pickCommandEnv(names: string[], env: NodeJS.ProcessEnv): Record<string, string> {
+  return Object.fromEntries(
+    names.map((name) => {
+      if (OWN_VARIABLES.test(name)) {
+        throw new Error(
+          `${name.split("=")[0]} can't be passed to commands, because IssueOrchestrator or GitHub uses it.`,
+        );
+      }
+      if (!/^\w+$/.test(name)) throw new Error("The command env setting takes only names, separated by commas.");
+      const value = env[name];
+      if (value === undefined) throw new Error(`The command env setting lists ${name}, but it isn't set.`);
+      return [name, value];
+    }),
+  );
+}
+
 export function appConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AppConfig {
   return appConfigSchema.parse({
     provider: blankToUndefined(env.ISSUEORCHESTRATOR_PROVIDER),
@@ -49,5 +71,6 @@ export function appConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AppConfi
     tracer: blankToUndefined(env.ISSUEORCHESTRATOR_TRACER),
     sandbox: blankToUndefined(env.ISSUEORCHESTRATOR_SANDBOX),
     plugins: splitList(env.ISSUEORCHESTRATOR_PLUGINS),
+    commandEnv: splitList(env.ISSUEORCHESTRATOR_COMMAND_ENV),
   });
 }

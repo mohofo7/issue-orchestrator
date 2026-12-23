@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { appConfigFromEnv, defaultModel } from "../src/config/app-config.js";
+import { describe, expect, it, vi } from "vitest";
+import { silentLogger } from "../src/core/logger.js";
+import { createRuntime } from "../src/runtime.js";
+import { appConfigFromEnv, defaultModel, pickCommandEnv } from "../src/config/app-config.js";
 
 describe("appConfigFromEnv", () => {
   it("defaults to Anthropic with claude-sonnet-5-5", () => {
@@ -27,5 +29,35 @@ describe("appConfigFromEnv", () => {
 
   it("splits the plugin list", () => {
     expect(appConfigFromEnv({ ISSUEORCHESTRATOR_PLUGINS: " a, b ,,c" }).plugins).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("command env", () => {
+  it("takes only the variables the operator names", async () => {
+    vi.stubEnv("DATABASE_URL", "postgres://localhost/test");
+    const config = appConfigFromEnv({ ANTHROPIC_API_KEY: "sk", ISSUEORCHESTRATOR_COMMAND_ENV: "DATABASE_URL" });
+    const { commandEnv } = await createRuntime(config, silentLogger);
+    vi.unstubAllEnvs();
+    expect(commandEnv).toEqual({ DATABASE_URL: "postgres://localhost/test" });
+  });
+
+  it.each([
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "openai_api_key", // names ignore case on Windows
+    "ISSUEORCHESTRATOR_API_KEY",
+    "LANGFUSE_SECRET_KEY",
+    "GITHUB_TOKEN",
+    "GITHUB_PRIVATE_KEY",
+    "GITHUB_WEBHOOK_SECRET",
+    "ACTIONS_RUNTIME_TOKEN",
+    "INPUT_API-KEY",
+  ])("never passes on IssueOrchestrator's own %s", (name) => {
+    expect(() => pickCommandEnv([name], { [name]: "secret" })).toThrow(/^(?!.*secret).*can't be passed to commands/);
+  });
+
+  it("rejects a variable that isn't set, and a value in place of a name without repeating it", () => {
+    expect(() => pickCommandEnv(["JAVA_HOME"], {})).toThrow(/JAVA_HOME.*isn't set/);
+    expect(() => pickCommandEnv(["TOKEN=hunter2"], {})).toThrow(/^(?!.*hunter2).*only names/);
   });
 });

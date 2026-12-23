@@ -45,6 +45,7 @@ async function main(): Promise<void> {
     tracer: input("tracer"),
     sandbox: input("sandbox"),
     plugins: splitList(input("plugins")),
+    commandEnv: splitList(input("command-env")),
   });
 
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";

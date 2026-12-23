@@ -1,5 +1,5 @@
 import { builtinPlugin } from "./builtins.js";
-import { type AppConfig, defaultModel } from "./config/app-config.js";
+import { type AppConfig, defaultModel, pickCommandEnv } from "./config/app-config.js";
 import type { Logger } from "./core/logger.js";
 import type { Runtime } from "./core/orchestrator.js";
 import { loadPlugins, PluginRegistry } from "./plugins/registry.js";
@@ -41,6 +41,7 @@ export async function createRuntime(config: AppConfig, log: Logger): Promise<Run
     tracer: tracerFactory(),
     sandbox: sandboxFactory(),
     tools: registry.tools,
+    commandEnv: pickCommandEnv(config.commandEnv, process.env),
     log,
   };
 }
