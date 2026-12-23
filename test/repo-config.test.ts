@@ -106,6 +106,7 @@ steps:
     }
     expect(error("steps: { deploy: {} }")).toMatch(/deploy/);
     expect(error("steps: { review: { allowedCommands: [npm test] } }")).toMatch(/allowedCommands/);
+    expect(error("steps: { review: { setupCommands: [npm ci] } }")).toMatch(/setupCommands/);
     expect(error("model: m\nsteps: { fix: { provider: openai } }")).toMatch(/Set a model for this step too/);
     expect(error("effort: extreme")).toMatch(/effort/);
     expect(error("steps: { build: { maxCostUsd: 500 } }")).toMatch(/maxCostUsd/);

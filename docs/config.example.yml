@@ -9,6 +9,9 @@ triggers:
   specLabel: ai:spec
   buildLabel: ai:build
   autoReview: false # true reviews every new pull request from a branch in this repo
+# Run before the agent starts, for example to install dependencies. The agent can't run them.
+setupCommands:
+  - npm ci
 # Exact commands the agent may run. No shell: pipes, && and env vars don't work.
 allowedCommands:
   - npm test

@@ -53,8 +53,13 @@ inputs:
       fixed variables.
     required: false
   sandbox:
-    description: Where the build agent runs.
+    description: >-
+      Where the commands that the repo allows run: "local" (on the runner) or "docker" (in a container that has no
+      network access once the repo's setupCommands are done; Linux runners only).
     default: local
+  sandbox-image:
+    description: Image for the docker sandbox, for example python:3.13. Defaults to node:22.
+    required: false
   plugins:
     description: Comma-separated npm packages with extra IssueOrchestrator plugins (must be installed in the workflow).
     required: false

@@ -16,6 +16,8 @@ export const appConfigSchema = z.object({
   model: z.string().min(1).optional(),
   tracer: z.string().min(1).default("none"),
   sandbox: z.string().min(1).default("local"),
+  /** Container image for the repo's commands. The sandbox has its own default. */
+  sandboxImage: z.string().min(1).optional(),
   plugins: z.array(z.string().min(1)).default([]),
   /** Names of environment variables that the commands a repo allows may see. */
   commandEnv: z.array(z.string().min(1)).default([]),
@@ -70,6 +72,7 @@ export function appConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AppConfi
     model: blankToUndefined(env.ISSUEORCHESTRATOR_MODEL),
     tracer: blankToUndefined(env.ISSUEORCHESTRATOR_TRACER),
     sandbox: blankToUndefined(env.ISSUEORCHESTRATOR_SANDBOX),
+    sandboxImage: blankToUndefined(env.ISSUEORCHESTRATOR_SANDBOX_IMAGE),
     plugins: splitList(env.ISSUEORCHESTRATOR_PLUGINS),
     commandEnv: splitList(env.ISSUEORCHESTRATOR_COMMAND_ENV),
   });

@@ -19,6 +19,7 @@ import type { IssueOrchestratorEvent } from "../src/core/events.js";
 import { silentLogger } from "../src/core/logger.js";
 import { handleEvent, type Runtime } from "../src/core/orchestrator.js";
 import type { Comment, GitHubClient } from "../src/github/client.js";
+import type { Sandbox } from "../src/plugins/types.js";
 import { localSandbox } from "../src/sandbox/local.js";
 import { noopTracer } from "../src/tracing/noop.js";
 import { startMcpServer } from "./helpers/mcp-server.js";
@@ -213,6 +214,39 @@ it("gives the operator's chosen variables to allowed commands, for the agent and
   const last = llm.requests[1]!.messages.at(-1)!;
   expect(last.role === "tool" && last.results[1]!.content).toContain("postgres://localhost/test");
   expect(prs[0]!.body).toContain("postgres://localhost/test");
+});
+
+it("runs setup commands before the agent starts, and marks them for the sandbox", async () => {
+  const { github, prs } = fakeGitHub([], "setupCommands: [touch installed]\nallowedCommands: [ls]");
+  const { rt, llm } = runtime([{ toolCalls: [{ name: "run_command", input: { command: "ls" } }] }, { text: "done" }]);
+  const ran: (string | undefined)[] = [];
+  const sandbox: Sandbox = {
+    name: "recording",
+    async createWorkspace(options) {
+      const ws = await localSandbox.createWorkspace(options);
+      return {
+        ...ws,
+        exec(argv, o) {
+          if (argv[0] !== "git" || o.repoCommand) ran.push(`${o.repoCommand}: ${argv.join(" ")}`);
+          return ws.exec(argv, o);
+        },
+      };
+    },
+  };
+  await handleEvent({ ...rt, sandbox }, github, approve);
+  expect(ran).toEqual(["setup: touch installed", "agent: ls", "agent: ls"]);
+  const last = llm.requests[1]!.messages.at(-1)!;
+  expect(last.role === "tool" && last.results[0]!.content).toContain("installed");
+  expect(prs).toHaveLength(1);
+});
+
+it("stops before any model call when a setup command fails", async () => {
+  const { github, posted, prs } = fakeGitHub([], "setupCommands: [ls missing-file]");
+  const { rt, llm } = runtime([{ text: "unused" }]);
+  await handleEvent(rt, github, approve);
+  expect(llm.requests).toHaveLength(0);
+  expect(prs).toEqual([]);
+  expect(posted.at(-1)).toMatch(/setup command failed[\s\S]*ls missing-file[\s\S]*No such file/);
 });
 
 describe("skills and MCP servers", () => {

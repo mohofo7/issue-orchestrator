@@ -117,14 +117,25 @@ export interface ExecResult {
   timedOut: boolean;
 }
 
+export interface ExecOptions {
+  timeoutMs: number;
+  /** Added to the variables the sandbox itself sets. */
+  env?: Record<string, string>;
+  /**
+   * Set for commands from the repo's config, which run the repo's code, so a sandbox should isolate them.
+   * "setup" ones run before any "agent" one and need the network. Not set for IssueOrchestrator's own git calls.
+   */
+  repoCommand?: "setup" | "agent";
+}
+
 /**
  * An isolated checkout of a repository that the agent can work in.
- * `exec` takes an argv array and never goes through a shell. Its `env` is added
- * to the variables the sandbox itself sets.
+ * `exec` takes an argv array and never goes through a shell.
  */
 export interface Workspace {
+  /** A folder on this machine. The agent's file tools use it directly. */
   readonly dir: string;
-  exec(argv: string[], options: { timeoutMs: number; env?: Record<string, string> }): Promise<ExecResult>;
+  exec(argv: string[], options: ExecOptions): Promise<ExecResult>;
   dispose(): Promise<void>;
 }
 
@@ -135,6 +146,14 @@ export interface SandboxOptions {
   token: string;
   /** Branch to check out. */
   ref: string;
+  /** True when no `repoCommand` will run, so the sandbox doesn't have to prepare for one. */
+  noCommands?: boolean;
+}
+
+/** The operator's settings for the sandbox. */
+export interface SandboxSettings {
+  /** Container image for the repo's commands. */
+  image?: string;
 }
 
 export interface Sandbox {
@@ -142,7 +161,7 @@ export interface Sandbox {
   createWorkspace(options: SandboxOptions): Promise<Workspace>;
 }
 
-export type SandboxFactory = () => Sandbox;
+export type SandboxFactory = (settings: SandboxSettings) => Sandbox;
 
 // ---------- Commands (what triggers IssueOrchestrator) ----------
 

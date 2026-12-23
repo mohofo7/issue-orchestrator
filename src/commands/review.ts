@@ -102,7 +102,7 @@ export const reviewCommand: Command = {
     const info = await github.getRepoInfo(repo);
     const token = await github.getToken();
     const workspace = await trace.span("create_workspace", () =>
-      sandbox.createWorkspace({ cloneUrl: info.cloneUrl, token, ref: pr.baseRef }),
+      sandbox.createWorkspace({ cloneUrl: info.cloneUrl, token, ref: pr.baseRef, noCommands: true }),
     );
     try {
       await trace.span("checkout_pull_request", () => checkoutPullRequest(workspace, prNumber, token));
