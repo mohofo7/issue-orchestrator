@@ -4,10 +4,12 @@
  * and we check what was pushed and what PR was opened.
  */
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { builtinTools } from "../src/agent/tools.js";
 import { buildCommand } from "../src/commands/build.js";
 import { specCommand } from "../src/commands/spec.js";
@@ -248,6 +250,46 @@ describe("skills and MCP servers", () => {
     expect(llm.requests).toHaveLength(0);
     expect(posted.at(-1)).toMatch(message);
     expect(posted.join()).not.toContain("docs-token");
+  });
+
+  const script = fileURLToPath(new URL("./fixtures/stdio-mcp-server.mjs", import.meta.url));
+  const local = (...args: string[]) =>
+    `mcpServers:\n  local: { command: node, args: ${JSON.stringify([script, ...args])}, tools: [inspect] }`;
+
+  it("starts a stdio server away from the checkout, with only its own credentials", async () => {
+    vi.stubEnv("INPUT_API-KEY", "app-key");
+    vi.stubEnv("GITHUB_TOKEN", "app-token");
+    const { github } = fakeGitHub([], local());
+    const { rt, llm } = runtime([{ toolCalls: [{ name: "mcp__local__inspect", input: {} }] }, { text: "done" }]);
+    const mcpCredentials = parseMcpCredentials(`node  ${script} API_KEY=mine\nnode other.mjs OTHER_KEY=theirs`);
+    await handleEvent({ ...rt, mcpCredentials }, github, approve);
+    vi.unstubAllEnvs();
+
+    const last = llm.requests[1]!.messages.at(-1)!;
+    const seen = JSON.parse(last.role === "tool" ? last.results[0]!.content : "") as {
+      env: Record<string, string>;
+      cwd: string;
+      files: string[];
+    };
+    expect(seen.env.API_KEY).toBe("mine");
+    expect(JSON.stringify(seen.env)).not.toMatch(/app-key|app-token|theirs|ghs_secret_token/);
+    expect(seen.files).toEqual([]);
+    expect(existsSync(seen.cwd)).toBe(false); // removed after the run
+  });
+
+  it("explains a stdio server that doesn't start, without its credentials, and starts none on a shared server", async () => {
+    const { github, posted } = fakeGitHub([], local("--fail"));
+    const { rt, llm } = runtime([{ text: "unused" }]);
+    const warn = vi.fn();
+    const mcpCredentials = parseMcpCredentials(`node ${script} --fail API_KEY=hunter2`);
+    await handleEvent({ ...rt, mcpCredentials, log: { ...silentLogger, warn } }, github, approve);
+    expect(posted.at(-1)).toMatch(/Couldn't start MCP server "local"/);
+    expect(warn).toHaveBeenCalledWith(expect.any(String), { server: "local", output: "bad key ***\n" });
+    expect(posted.join()).not.toContain("hunter2");
+
+    await handleEvent(rt, github, approve);
+    expect(posted.at(-1)).toMatch(/only works when IssueOrchestrator runs as a GitHub Action/);
+    expect(llm.requests).toHaveLength(0);
   });
 
   const label = { ...approve, kind: "issue_labeled", label: "ai:spec" } as IssueOrchestratorEvent;

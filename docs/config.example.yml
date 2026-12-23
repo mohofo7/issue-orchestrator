@@ -33,8 +33,12 @@ prompts:
 #     maxCostUsd: 5
 #   review:
 #     mcpServers: [docs] # reviews use no MCP servers unless listed here
-# Remote MCP tools for the agent, in Action mode. Credentials go in the workflow's mcp-credentials input.
+# Tools from MCP servers, in Action mode. Credentials go in the workflow's mcp-credentials input.
 # mcpServers:
 #   docs:
 #     url: https://mcp.example.com/mcp
 #     tools: [search_docs]
+#   tickets: # a stdio server, started on the runner
+#     command: npx
+#     args: [-y, "tickets-mcp@1.2.3"]
+#     tools: [get_ticket]

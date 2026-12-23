@@ -2,11 +2,12 @@ import { type AgentRun, runAgent } from "../agent/loop.js";
 import { type McpServer, openMcpTools } from "../agent/mcp.js";
 import { skillTools } from "../agent/skills.js";
 import type { AgentTool, ToolContext } from "../agent/tools.js";
+import { commandKey } from "../config/mcp-credentials.js";
 import { modelSettings } from "../config/repo-config.js";
 import type { CommandContext } from "../plugins/types.js";
 import { loadSkills } from "./skills.js";
 
-/** The config's MCP servers with their auth headers from the workflow. */
+/** The config's MCP servers with their credentials from the workflow. */
 function mcpServers({ config, mcpCredentials }: CommandContext): McpServer[] {
   const servers = Object.entries(config.mcpServers);
   if (servers.length && !mcpCredentials) {
@@ -14,12 +15,11 @@ function mcpServers({ config, mcpCredentials }: CommandContext): McpServer[] {
       "`mcpServers` only works when IssueOrchestrator runs as a GitHub Action. Remove it from the config.",
     );
   }
-  return servers.map(([name, { url, tools }]) => ({
-    name,
-    url,
-    tools,
-    headers: mcpCredentials?.[new URL(url).origin] ?? {},
-  }));
+  return servers.map(([name, { url, command, args = [], tools }]) =>
+    command
+      ? { name, tools, command, args, env: mcpCredentials?.[commandKey([command, ...args].join(" "))] ?? {} }
+      : { name, tools, url: url!, headers: mcpCredentials?.[new URL(url!).origin] ?? {} },
+  );
 }
 
 /** Runs a step's agent with the given tools, plus the skills and MCP servers its settings allow. */

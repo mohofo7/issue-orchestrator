@@ -96,6 +96,7 @@ jobs:
           # model: some/model
           # mcp-credentials: |          # see "MCP servers" below
           #   https://mcp.example.com Authorization: Bearer ${{ secrets.MCP_TOKEN }}
+          #   npx -y tickets-mcp@1.2.3 TICKETS_API_KEY=${{ secrets.TICKETS_API_KEY }}
           # tracer: langfuse
           # langfuse-public-key: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
           # langfuse-secret-key: ${{ secrets.LANGFUSE_SECRET_KEY }}
@@ -219,7 +220,7 @@ prompts:
   build: Use the existing test helpers in test/utils.
   fix: Change only what the reviewer asked for. # default: the build instructions
   review: Check that new endpoints have an auth test.
-mcpServers: # remote tools, Action mode only; none by default
+mcpServers: # extra tools, Action mode only; none by default
   docs:
     url: https://mcp.example.com/mcp
     tools: [search_docs]
@@ -302,18 +303,40 @@ In every step, the agent sees each skill's name and description, and calls `load
 
 ## MCP servers
 
-In Action mode, the agent can call tools on remote [MCP](https://modelcontextprotocol.io) servers while it writes specs, builds and fixes, and in reviews if you [turn them on there](#settings-per-step). List each server under `mcpServers` with its URL (HTTPS) and the exact tools the agent may call.
+In Action mode, the agent can call tools on [MCP](https://modelcontextprotocol.io) servers while it writes specs, builds and fixes, and in reviews if you [turn them on there](#settings-per-step). List each server under `mcpServers` with the exact tools the agent may call:
 
-If a server needs a credential, save it as an Actions secret and pass it in the workflow, with one `<url> <header>: <value>` per line:
+```yaml
+mcpServers:
+  docs: # a remote server: its HTTPS address
+    url: https://mcp.example.com/mcp
+    tools: [search_docs]
+  tickets: # a stdio server: the command that starts it
+    command: npx
+    args: [-y, "tickets-mcp@1.2.3"]
+    tools: [get_ticket]
+```
+
+If a server needs a credential, save it as an Actions secret and pass it in the workflow, one per line. A remote server gets a header, and a stdio server gets an environment variable:
 
 ```yaml
 mcp-credentials: |
   https://mcp.example.com Authorization: Bearer ${{ secrets.MCP_TOKEN }}
+  npx -y tickets-mcp@1.2.3 TICKETS_API_KEY=${{ secrets.TICKETS_API_KEY }}
 ```
 
-Each credential is sent only to the address on its line. Changing `mcpServers` in `config.yml` can't send it anywhere else.
+Each credential goes only to the address or the exact command on its line. Changing `mcpServers` in `config.yml` can't give it to anything else, so update the line too when you change a stdio server's version.
 
-The agent can pass anything it has read in your repo to these tools, so add only servers you trust and prefer read-only tools. Self-hosted servers don't connect to `mcpServers`, because a shared server shouldn't reach addresses that a repo picks. Use a plugin tool there.
+The agent can pass anything it has read in your repo to these tools, so add only servers you trust and prefer read-only tools.
+
+### Stdio servers
+
+The Action starts a stdio server on the runner before the agent begins, and stops it afterwards. `npx`, `uvx` and `docker run -i` download the server first, so there is nothing to install yourself, but the runner needs the program: add `actions/setup-node` for `npx`, or `astral-sh/setup-uv` for `uvx`. If the server doesn't start within three minutes, the run stops with a comment and the server's output is in the workflow log.
+
+- **Pin a version**, as above. Otherwise a new release of the package runs with your credential.
+- **It doesn't see the checkout.** It starts in an empty folder, because a pull request could add files that change what the command runs.
+- **It isn't given the app's keys or the GitHub token**, only a clean environment and its own credentials. But it is a program on the same machine, and a malicious one could still find them. Run servers you don't fully trust with `docker`.
+
+Self-hosted servers don't use `mcpServers` at all, because a shared server shouldn't start programs or reach addresses that a repo picks. Use a plugin tool there.
 
 ## Tracing
 
@@ -430,7 +453,7 @@ src/
 - **Cost estimates are approximate.** Costs come from a small built-in price table. Unknown models (most OpenAI-compatible ones) show tokens but no cost, and the cost limit can't apply to them, though the token limit still does.
 - **No database.** All state lives on GitHub: labels, comments, branches, PRs and settings files. That keeps self-hosting to one container, and every settings change has an author, a diff and a revert button.
 - **Settings are files in the repo, not a dashboard.** There's no site to run or trust, and changes go through your normal review. The cost is editing YAML by hand, so mistakes are reported in a comment instead of being ignored.
-- **MCP credentials live in the workflow, bound to an address.** The settings file is easier to change than a workflow, so it can name a server but never decide where a secret goes. Only remote servers are supported: starting a local one would mean running a command picked by the repo's settings.
+- **MCP credentials live in the workflow, bound to an address or a command.** The settings file is easier to change than a workflow, so it can name a server but never decide where a secret goes. Stdio servers are programs picked by the repo's settings, so they run only in the Action, on a throwaway runner, never on a shared server.
 
 ## Security
 
@@ -444,7 +467,7 @@ src/
 - **Secrets:** API keys and tokens never go into prompts, comments, traces or logs. Commands run with a clean environment that holds none of IssueOrchestrator's secrets. The git token is passed per command and never written into the checkout.
 - **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, call the MCP tools you listed, and propose a draft PR that a human reviews. A steered review can only post a wrong comment, unless you gave it MCP tools, so don't treat a clean review as approval.
 - **Provider keys:** a repo's settings can name a provider but not an address, so a settings change can't send a key anywhere else.
-- **MCP servers:** none by default, HTTPS only, and only the tools you list. A listed tool can receive repository content.
+- **MCP servers:** none by default, and only the tools you list. Remote ones need HTTPS. Stdio ones run on the Action's runner with a clean environment, outside the checkout. A listed tool can receive repository content.
 - **Known limit:** the built-in `local` sandbox runs allowlisted commands on the host with network access. For repos where untrusted people can change the test scripts, run IssueOrchestrator in Action mode (a throwaway VM) or use a container sandbox plugin with networking off.
 
 Found a vulnerability? Please open a private security advisory on this repo rather than a public issue.
