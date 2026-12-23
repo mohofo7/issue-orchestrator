@@ -4,6 +4,7 @@ export type { IssueOrchestratorEvent, RepoRef, Actor } from "./core/events.js";
 export type { RepoConfig } from "./config/repo-config.js";
 export type { GitHubClient, Issue, Permission, Comment, RepoInfo, PullRequestRef } from "./github/client.js";
 export { type AgentTool, type ToolContext, ToolError, safePath } from "./agent/tools.js";
+export type { Skill } from "./config/skill-file.js";
 export type { Logger } from "./core/logger.js";
 export { handleEvent, type Runtime } from "./core/orchestrator.js";
 export { createRuntime } from "./runtime.js";

@@ -3,8 +3,12 @@ import { z } from "zod";
 
 export const REPO_CONFIG_PATH = ".github/issueorchestrator.yml";
 
-/** Files the agent never reads or sends to a model, whatever the repo config says. */
+/**
+ * Files the agent never reads or changes, whatever the repo config says. Its own
+ * config is one of them, so a steered agent can't propose looser limits for itself.
+ */
 export const ALWAYS_IGNORED = [
+  REPO_CONFIG_PATH,
   ".env",
   ".env.*",
   "**/.env",
@@ -49,9 +53,29 @@ export const repoConfigSchema = z
       })
       .strict()
       .prefault({}),
+    /** Remote MCP servers the agent may use, by name (Action mode only). */
+    mcpServers: z
+      .record(
+        z
+          .string()
+          .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Use lowercase letters, numbers and single hyphens.")
+          .max(32),
+        z
+          .object({
+            url: z.url().refine((url) => /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(url), {
+              error: "Use an https:// address.",
+            }),
+            /** The only tools the agent may call. */
+            tools: z.array(z.string().min(1)).min(1),
+          })
+          .strict(),
+      )
+      .default({}),
   })
   .strict();
 
+/** What a person writes in the file: every field may be missing. */
+export type RepoConfigInput = z.input<typeof repoConfigSchema>;
 export type RepoConfig = z.infer<typeof repoConfigSchema>;
 
 export const defaultRepoConfig: RepoConfig = repoConfigSchema.parse({});

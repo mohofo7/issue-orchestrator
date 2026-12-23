@@ -32,6 +32,11 @@ inputs:
   langfuse-base-url:
     description: Langfuse URL. Defaults to Langfuse Cloud (EU).
     required: false
+  mcp-credentials:
+    description: >-
+      Auth headers for the MCP servers in the repo config, one "<url> <Header>: <value>" per line,
+      for example "https://mcp.example.com Authorization: Bearer <secret>". A credential is only sent to its own address.
+    required: false
   sandbox:
     description: Where the build agent runs.
     default: local

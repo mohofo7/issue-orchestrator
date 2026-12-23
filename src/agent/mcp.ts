@@ -3,14 +3,14 @@ import { z } from "zod";
 import type { Logger } from "../core/logger.js";
 import { type AgentTool, ToolError } from "./tools.js";
 
-/** A remote MCP server the operator has allowed for a repo. */
+/** A remote MCP server from the repo's config. */
 export interface McpServer {
   name: string;
   url: string;
   /** The only tools the agent may call. */
   tools: string[];
-  /** Auth headers. A function, so credentials are decrypted only when connecting. */
-  headers(): Record<string, string>;
+  /** Auth headers. Never put them in prompts, comments, traces or logs. */
+  headers: Record<string, string>;
 }
 
 const CONNECT_TIMEOUT_MS = 15_000;
@@ -21,7 +21,7 @@ async function connect(server: McpServer): Promise<{ client: Client; tools: Tool
   const client = new Client({ name: "issueorchestrator", version: "1.0.0" });
   try {
     const transport = new StreamableHTTPClientTransport(new URL(server.url), {
-      requestInit: { headers: server.headers() },
+      requestInit: { headers: server.headers },
     });
     await client.connect(transport, { timeout: CONNECT_TIMEOUT_MS });
     const { tools } = await client.listTools(undefined, { timeout: CONNECT_TIMEOUT_MS });
@@ -30,13 +30,6 @@ async function connect(server: McpServer): Promise<{ client: Client; tools: Tool
     await client.close().catch(() => undefined);
     throw new Error(`Couldn't connect to MCP server "${server.name}": ${(error as Error).message}`, { cause: error });
   }
-}
-
-/** Every tool a server offers, for choosing which ones to allow. */
-export async function listMcpTools(server: McpServer): Promise<{ name: string; description: string }[]> {
-  const { client, tools } = await connect(server);
-  await client.close();
-  return tools.map((t) => ({ name: t.name, description: t.description ?? "" }));
 }
 
 function toAgentTool(server: McpServer, client: Client, tool: Tool): AgentTool {

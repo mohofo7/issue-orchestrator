@@ -1,10 +1,13 @@
 import { type AgentRun, runAgent } from "../agent/loop.js";
+import { type McpServer, openMcpTools } from "../agent/mcp.js";
+import { skillTools } from "../agent/skills.js";
 import { formatExec, runAllowedCommand, type ToolContext } from "../agent/tools.js";
 import type { CommandContext, Workspace } from "../plugins/types.js";
 import { BUILD_SYSTEM_PROMPT } from "../prompts/build.js";
 import { formatFooter } from "./comments.js";
 import { checkoutNewBranch, commit, diffStat, push, remoteBranchExists, stageChanges } from "./git.js";
 import { makeIgnoreMatcher } from "./repo-context.js";
+import { loadSkills } from "./skills.js";
 
 export interface SessionOptions {
   /** Branch to clone: the default branch for a new build, the PR branch for a fix. */
@@ -44,6 +47,22 @@ async function runChecks(toolContext: ToolContext, commands: string[]): Promise<
   return out;
 }
 
+/** The config's MCP servers with their auth headers from the workflow. */
+function mcpServers({ config, mcpCredentials }: CommandContext): McpServer[] {
+  const servers = Object.entries(config.mcpServers);
+  if (servers.length && !mcpCredentials) {
+    throw new Error(
+      "`mcpServers` only works when IssueOrchestrator runs as a GitHub Action. Remove it from the config.",
+    );
+  }
+  return servers.map(([name, { url, tools }]) => ({
+    name,
+    url,
+    tools,
+    headers: mcpCredentials?.[new URL(url).origin] ?? {},
+  }));
+}
+
 /**
  * The shared core of build and fix: clone into a sandbox, let the agent work,
  * then stage, check, commit and push. The workspace is always cleaned up.
@@ -54,10 +73,13 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
   const info = await github.getRepoInfo(event.repo);
   if (options.branch === info.defaultBranch) throw new Error("Refusing to push to the default branch.");
 
+  const skills = await trace.span("load_skills", () => loadSkills(github, event.repo, info.defaultBranch));
+  const servers = mcpServers(ctx);
   const token = await github.getToken();
   const workspace: Workspace = await trace.span("create_workspace", () =>
     sandbox.createWorkspace({ cloneUrl: info.cloneUrl, token, ref: options.cloneRef }),
   );
+  let mcp: Awaited<ReturnType<typeof openMcpTools>> | undefined;
   try {
     if (options.newBranch) {
       if (await remoteBranchExists(workspace, options.branch, token)) {
@@ -75,12 +97,13 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
       allowedCommands: config.allowedCommands,
       commandTimeoutMs: config.commandTimeoutSeconds * 1000,
     };
+    if (servers.length) mcp = await trace.span("connect_mcp_servers", () => openMcpTools(servers, ctx.log));
     const run = await runAgent({
       llm,
       model,
       system: BUILD_SYSTEM_PROMPT,
       task: options.task,
-      tools,
+      tools: [...tools, ...skillTools(skills), ...(mcp?.tools ?? [])],
       toolContext,
       limits: { maxIterations: config.maxIterations, maxTokens: config.maxTokensPerRun, maxCostUsd: config.maxCostUsd },
       trace,
@@ -107,6 +130,7 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
     });
     return { run, changed, checks, diffStat: stat, footer };
   } finally {
+    await mcp?.close();
     await workspace.dispose();
   }
 }

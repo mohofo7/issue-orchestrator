@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import * as core from "@actions/core";
 import { Octokit } from "@octokit/core";
 import { appConfigSchema, splitList } from "../config/app-config.js";
+import { parseMcpCredentials } from "../config/mcp-credentials.js";
 import { toIssueOrchestratorEvent } from "../core/events.js";
 import type { Logger } from "../core/logger.js";
 import { handleEvent } from "../core/orchestrator.js";
@@ -53,7 +54,9 @@ async function main(): Promise<void> {
     return;
   }
 
-  const runtime = await createRuntime(config, actionsLogger);
+  const mcpCredentials = parseMcpCredentials(input("mcp-credentials") ?? "");
+  for (const value of Object.values(mcpCredentials).flatMap((headers) => Object.values(headers))) core.setSecret(value);
+  const runtime = { ...(await createRuntime(config, actionsLogger)), mcpCredentials };
   const token = core.getInput("github-token", { required: true });
   const octokit = new Octokit({ auth: token });
   await handleEvent(
