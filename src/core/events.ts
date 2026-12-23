@@ -38,6 +38,8 @@ export type IssueOrchestratorEvent =
       /** The pull request number. PRs are issues too, so error comments go to the PR. */
       issueNumber: number;
       commentId: number;
+      /** The first comment of the thread, when this one is a reply. */
+      inReplyTo?: number;
       body: string;
       path: string;
       line: number | null;
@@ -77,6 +79,7 @@ const reviewCommentPayload = z.object({
   pull_request: z.object({ number: z.number() }),
   comment: z.object({
     id: z.number(),
+    in_reply_to_id: z.number().optional(),
     body: z.string(),
     path: z.string(),
     line: z.number().nullable().optional(),
@@ -133,6 +136,7 @@ export function toIssueOrchestratorEvent(eventName: string, payload: unknown): I
       repo: repoRef(p.data.repository),
       issueNumber: p.data.pull_request.number,
       commentId: p.data.comment.id,
+      inReplyTo: p.data.comment.in_reply_to_id,
       body: p.data.comment.body,
       path: p.data.comment.path,
       line: p.data.comment.line ?? null,

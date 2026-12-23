@@ -2,6 +2,9 @@ import type { TokenUsage } from "../plugins/types.js";
 
 /** Hidden markers let later steps find IssueOrchestrator's own comments. */
 export const SPEC_MARKER = "<!-- issueorchestrator:spec -->";
+/** Ends every inline comment of a review, so `/fix all` can find them. */
+export const FINDING_MARKER = "<!-- issueorchestrator:finding -->";
+export const SPEC_HEADING = "### 🧭 IssueOrchestrator spec";
 
 export interface RunStats {
   model: string;

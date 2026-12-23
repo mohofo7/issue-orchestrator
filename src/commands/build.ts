@@ -1,4 +1,4 @@
-import { SPEC_MARKER } from "../core/comments.js";
+import { SPEC_HEADING, SPEC_MARKER } from "../core/comments.js";
 import { NO_CHECKS_NOTE, runAgentSession, runnableCommands, STOP_NOTES } from "../core/agent-session.js";
 import type { Comment } from "../github/client.js";
 import type { Command } from "../plugins/types.js";
@@ -13,7 +13,10 @@ export const isApproveComment = (body: string) => body.trim().split(/\s+/)[0] ==
 export function findSpec(comments: Comment[]): string | null {
   const spec = comments.filter((c) => c.isBot && c.body.includes(SPEC_MARKER)).at(-1);
   if (!spec) return null;
-  return spec.body.replace(SPEC_MARKER, "").split("\n---\n")[0]!.trim();
+  const text = spec.body.replace(SPEC_MARKER, "").replace(SPEC_HEADING, "");
+  // The last rule starts our footer. The spec itself may contain others.
+  const end = text.lastIndexOf("\n---\n");
+  return (end === -1 ? text : text.slice(0, end)).trim();
 }
 
 /**

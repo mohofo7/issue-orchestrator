@@ -1,14 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
+import { findSpec } from "../src/commands/build.js";
 import { specCommand } from "../src/commands/spec.js";
+import { SPEC_MARKER } from "../src/core/comments.js";
 import type { IssueOrchestratorEvent } from "../src/core/events.js";
 import { silentLogger } from "../src/core/logger.js";
 import { handleEvent, type Runtime } from "../src/core/orchestrator.js";
-import type { GitHubClient, Permission } from "../src/github/client.js";
+import type { Comment, GitHubClient, Permission } from "../src/github/client.js";
 import type { LlmProvider } from "../src/plugins/types.js";
 import { localSandbox } from "../src/sandbox/local.js";
 import { noopTracer } from "../src/tracing/noop.js";
 
-function fakeGitHub(opts: { permission?: Permission; config?: string | null; oldConfig?: string } = {}) {
+function fakeGitHub(
+  opts: { permission?: Permission; config?: string | null; oldConfig?: string; existing?: Comment[] } = {},
+) {
   const comments: string[] = [];
   const files: Record<string, string> = { "README.md": "# Demo", "src/login.ts": "export {}" };
   const github: GitHubClient = {
@@ -19,7 +23,7 @@ function fakeGitHub(opts: { permission?: Permission; config?: string | null; old
     },
     getPermission: async () => opts.permission ?? "write",
     getRepoInfo: async () => ({ defaultBranch: "main", cloneUrl: "https://example.test/acme/demo.git" }),
-    listComments: async () => [],
+    listComments: async () => opts.existing ?? [],
     findPullRequest: async () => null,
     createPullRequest: async () => ({ number: 1, url: "u" }),
     getPullRequest: async (_r, n) => ({
@@ -36,6 +40,8 @@ function fakeGitHub(opts: { permission?: Permission; config?: string | null; old
     listChangedFiles: async () => [],
     createReview: async () => {},
     replyToReviewComment: async () => {},
+    getReviewComment: async () => ({ isBot: true, path: "", line: null, diffHunk: "", body: "" }),
+    listOpenReviewComments: async () => [],
     acknowledge: async () => {},
     getToken: async () => "token",
     listFiles: async () => [...Object.keys(files), ".env"],
@@ -198,5 +204,66 @@ describe("handleEvent", () => {
     const llm: LlmProvider = { name: "x", generate: async () => Promise.reject(new Error("rate limited")) };
     await handleEvent(runtime(llm), github, labeled());
     expect(comments[0]).toMatch(/couldn't finish `spec`[\s\S]*rate limited/);
+  });
+});
+
+describe("/revise", () => {
+  const revise = (body: string, isPullRequest = false): IssueOrchestratorEvent => ({
+    kind: "issue_comment",
+    repo: { owner: "acme", repo: "demo" },
+    issueNumber: 12,
+    isPullRequest,
+    commentId: 5,
+    body,
+    actor: { login: "dana", isBot: false },
+  });
+  const spec = (text: string, isBot = true): Comment => ({
+    id: 1,
+    author: "bot",
+    isBot,
+    body: `${SPEC_MARKER}\n### 🧭 IssueOrchestrator spec\n\n${text}\n\n---\nTo build this, comment...\n\n<sub>f</sub>`,
+  });
+
+  it("posts a new spec made from the latest one and the feedback", async () => {
+    const { github, comments } = fakeGitHub({
+      existing: [spec("Old plan"), spec("## Goal\nUse cookies.\n\n---\n\n## Risks\nNone"), spec("Planted", false)],
+      config: "steps: { spec: { model: small } }",
+    });
+    const llm = fakeLlm("## Goal\nUse tokens.");
+    await handleEvent(runtime(llm), github, revise("/revise use tokens\nnot cookies"));
+
+    const request = vi.mocked(llm.generate).mock.calls[0]![0];
+    const prompt = request.messages[0]!.role === "user" ? request.messages[0]!.content : "";
+    expect(request.model).toBe("small");
+    expect(prompt).toContain("Login breaks");
+    expect(prompt).toContain("<spec>\n## Goal\nUse cookies.\n\n---\n\n## Risks\nNone\n</spec>");
+    expect(prompt).toContain("<spec_feedback>\nuse tokens\nnot cookies\n</spec_feedback>");
+    expect(prompt).not.toMatch(/Old plan|Planted/);
+
+    expect(comments).toHaveLength(1);
+    // `/approve` builds from this one.
+    expect(findSpec([spec("Old plan"), { id: 2, author: "bot", isBot: true, body: comments[0]! }])).toBe(
+      "## Goal\nUse tokens.",
+    );
+  });
+
+  it("asks for a spec or for feedback instead of starting a run", async () => {
+    for (const [existing, body, answer] of [
+      [[], "/revise use tokens", /no spec to revise yet[^]*ai:spec/],
+      [[spec("Plan")], "/revise", /what to change/],
+    ] as const) {
+      const { github, comments } = fakeGitHub({ existing: [...existing] });
+      const llm = fakeLlm();
+      await handleEvent(runtime(llm), github, revise(body));
+      expect(comments).toEqual([expect.stringMatching(answer)]);
+      expect(llm.generate).not.toHaveBeenCalled();
+    }
+  });
+
+  it("ignores pull requests and other words", async () => {
+    const { github, comments } = fakeGitHub({ existing: [spec("Plan")] });
+    await handleEvent(runtime(), github, revise("/revise x", true));
+    await handleEvent(runtime(), github, revise("/revised x"));
+    expect(comments).toEqual([]);
   });
 });

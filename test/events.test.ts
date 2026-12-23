@@ -103,4 +103,15 @@ describe("review comments", () => {
       actor: { login: "dana", isBot: false },
     });
   });
+
+  it("keeps the comment that a reply belongs to", () => {
+    const event = toIssueOrchestratorEvent("pull_request_review_comment", {
+      action: "created",
+      pull_request: { number: 8 },
+      comment: { id: 4, in_reply_to_id: 3, body: "/fix", path: "a.ts", user: { login: "dana", type: "User" } },
+      repository: { name: "demo", owner: { login: "acme" } },
+      sender: { login: "dana", type: "User" },
+    });
+    expect(event).toMatchObject({ commentId: 4, inReplyTo: 3 });
+  });
 });
