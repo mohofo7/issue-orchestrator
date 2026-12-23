@@ -21,7 +21,8 @@ ignorePaths:
   - "docs/**"
 prompts:
   spec: Prefer small, incremental changes.
-# Settings for one step (spec, build, fix or review). They replace the ones above in that step.
+  split: Keep database changes in their own issue.
+# Settings for one step (spec, split, build, fix or review). They replace the ones above in that step.
 # steps:
 #   spec:
 #     model: claude-haiku-5-5

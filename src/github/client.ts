@@ -8,6 +8,11 @@ export interface Issue {
   author: string;
 }
 
+export interface SubIssue {
+  number: number;
+  body: string;
+}
+
 export type Permission = "admin" | "write" | "read" | "none";
 
 export interface Comment {
@@ -51,6 +56,9 @@ export interface GitHubClient {
   getIssue(repo: RepoRef, issueNumber: number): Promise<Issue>;
   listComments(repo: RepoRef, issueNumber: number): Promise<Comment[]>;
   createComment(repo: RepoRef, issueNumber: number, body: string): Promise<{ id: number; url: string }>;
+  listSubIssues(repo: RepoRef, parentNumber: number): Promise<SubIssue[]>;
+  /** Opens an issue as a sub-issue of `parentNumber`. */
+  createSubIssue(repo: RepoRef, parentNumber: number, issue: { title: string; body: string }): Promise<SubIssue>;
   getPermission(repo: RepoRef, username: string): Promise<Permission>;
   getRepoInfo(repo: RepoRef): Promise<RepoInfo>;
   /** All file paths in the repo at `ref`. */
@@ -200,6 +208,36 @@ export function createGitHubClient(octokit: OctokitLike, getToken: () => Promise
         issue_number: issueNumber,
       });
       return { number: data.number, title: data.title, body: data.body ?? "", author: data.user?.login ?? "" };
+    },
+
+    async listSubIssues({ owner, repo }, parentNumber) {
+      // GitHub allows 100 sub-issues per issue, so one page holds them all.
+      const { data } = await octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
+        owner,
+        repo,
+        issue_number: parentNumber,
+        per_page: 100,
+      });
+      return (data as { number: number; body?: string | null }[]).map(({ number, body }) => ({
+        number,
+        body: body ?? "",
+      }));
+    },
+
+    async createSubIssue({ owner, repo }, parentNumber, { title, body }) {
+      const { data: parent } = await octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}", {
+        owner,
+        repo,
+        issue_number: parentNumber,
+      });
+      const { data } = await octokit.request("POST /repos/{owner}/{repo}/issues", {
+        owner,
+        repo,
+        title,
+        body,
+        parent_issue_id: parent.id, // the id, not the number
+      });
+      return { number: data.number, body };
     },
 
     async createComment({ owner, repo }, issueNumber, body) {

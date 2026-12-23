@@ -75,6 +75,8 @@ function fakeGitHub(comments: Comment[] = [], config: string | null = null, file
     createReview: async () => {},
     replyToReviewComment: async () => {},
     acknowledge: async () => {},
+    listSubIssues: async () => [],
+    createSubIssue: async (_r, _n, { body }) => ({ number: 1, body }),
     getToken: async () => "ghs_secret_token",
   };
   return { github, posted, prs };

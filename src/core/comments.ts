@@ -2,6 +2,7 @@ import type { TokenUsage } from "../plugins/types.js";
 
 /** Hidden markers let later steps find IssueOrchestrator's own comments. */
 export const SPEC_MARKER = "<!-- issueorchestrator:spec -->";
+export const SPLIT_MARKER = "<!-- issueorchestrator:split -->";
 
 export interface RunStats {
   model: string;
