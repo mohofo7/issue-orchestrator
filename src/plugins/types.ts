@@ -153,7 +153,7 @@ export interface CommandContext {
   llm: LlmProvider;
   model: string;
   sandbox: Sandbox;
-  /** Tools the build agent can use: the built-ins plus any added by plugins. */
+  /** The built-in tools plus any added by plugins. Each step picks from these. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tools: AgentTool<any>[];
   /** Auth headers for MCP servers by origin. Not set when MCP servers are off (server mode). */

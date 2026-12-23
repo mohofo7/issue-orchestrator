@@ -44,12 +44,10 @@ const maxIterations = z.number().int().min(1).max(100);
 const maxTokensPerRun = z.number().int().min(10_000).max(5_000_000);
 const maxCostUsd = z.number().positive().max(50);
 
-/** The spec step is a single model call without tools, so it has no run limits, commands or cache to set. */
-const specStep = z
-  .object({ provider, model, thinking, effort, maxOutputTokens, ignorePaths })
-  .partial()
-  .strict()
-  .prefault({});
+/** The only repository tools the spec and review steps can have. They read text and code that anyone may have written. */
+export const READ_ONLY_TOOLS = ["read_file", "list_files", "search"] as const;
+
+const names = z.array(z.string().min(1));
 
 const agentStep = z
   .object({
@@ -66,16 +64,23 @@ const agentStep = z
     maxTokensPerRun,
     maxCostUsd,
     /** Names from the top-level `mcpServers`. All of them when not set. */
-    mcpServers: z.array(z.string().min(1)),
+    mcpServers: names,
     /** Names of skills in .orchestrator/skills. All of them when not set. */
-    skills: z.array(z.string().min(1)),
+    skills: names,
+    /** Names of built-in or plugin tools. All of them when not set. */
+    tools: names,
   })
   .partial()
-  .strict()
-  .prefault({});
+  .strict();
 
-/** The review step only reads code, so it has no commands or MCP servers to set. */
-const reviewStep = agentStep.unwrap().omit({ allowedCommands: true, commandTimeoutSeconds: true, mcpServers: true });
+const readOnlyStep = agentStep.omit({ allowedCommands: true, commandTimeoutSeconds: true });
+const readOnlyTools = z.array(z.enum(READ_ONLY_TOOLS));
+
+/** No repository tools by default: the prompt already holds the likely files, so a spec stays one cheap call. */
+const specStep = readOnlyStep.extend({ tools: readOnlyTools.default([]) });
+
+/** No MCP servers by default: a review reads pull requests from anyone, and those tools can send data out. */
+const reviewStep = readOnlyStep.extend({ tools: readOnlyTools.optional(), mcpServers: names.default([]) });
 
 /**
  * Per-repo settings, read from .orchestrator/config.yml in the target repo.
@@ -139,7 +144,12 @@ export const repoConfigSchema = z
       .default({}),
     /** Settings for one step. Each one replaces the top-level setting of the same name in that step. */
     steps: z
-      .object({ spec: specStep, build: agentStep, fix: agentStep, review: reviewStep.prefault({}) })
+      .object({
+        spec: specStep.prefault({}),
+        build: agentStep.prefault({}),
+        fix: agentStep.prefault({}),
+        review: reviewStep.prefault({}),
+      })
       .strict()
       .prefault({}),
   })
@@ -154,9 +164,7 @@ export const repoConfigSchema = z
           message: "Set a model for this step too, because it sets a provider.",
         });
       }
-    }
-    for (const step of ["build", "fix"] as const) {
-      const unknown = config.steps[step].mcpServers?.filter((name) => !Object.hasOwn(config.mcpServers, name));
+      const unknown = own.mcpServers?.filter((name) => !Object.hasOwn(config.mcpServers, name));
       if (unknown?.length) {
         ctx.addIssue({
           code: "custom",
@@ -173,6 +181,8 @@ export type RepoConfig = z.infer<typeof repoConfigSchema>;
 export type StepConfig = RepoConfig & {
   /** The only skills the agent may load. All of them when not set. */
   skills?: string[];
+  /** The only built-in and plugin tools the agent gets. All the step can have when not set. */
+  tools?: string[];
 };
 
 /** Settings from the repo config. A provider that can't apply one may ignore it, except `maxTokens`. */

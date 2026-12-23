@@ -9,7 +9,7 @@ export function skillTools(skills: Skill[]): AgentTool<z.ZodObject<{ name: z.Zod
     {
       name: "load_skill",
       description:
-        "Load instructions from the maintainers for a kind of work. Load each skill that fits the task before you edit files, and follow it. Skills:\n" +
+        "Load instructions from the maintainers for a kind of work. Load each skill that fits the task before you start, and follow it. Skills:\n" +
         skills.map((s) => `- ${s.name}: ${s.description}`).join("\n"),
       schema: z.object({ name: z.string().min(1) }),
       async run({ name }) {

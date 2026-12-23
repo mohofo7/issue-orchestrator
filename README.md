@@ -16,7 +16,7 @@
 - **Observable.** Each run is a [Langfuse](https://langfuse.com) trace: every step, tool call and model call, with tokens, cost, latency and errors.
 - **Your models.** Claude (default `claude-sonnet-5-5`), OpenAI, or any OpenAI-compatible server (OpenRouter, Ollama, vLLM...). Each step can use a different one.
 - **Runs where you want.** As a GitHub Action with no server, or as a GitHub App on any host (Docker, Fly.io, Railway, a VPS).
-- **Settings per step.** Use a small model for specs and a strong one for builds, each with its own effort, thinking, limits, commands, skills and MCP servers.
+- **Settings per step.** Use a small model for specs and a strong one for builds, each with its own effort, thinking, limits, instructions, skills, MCP servers and tools.
 - **Pluggable.** Swap the model provider, sandbox, tracer, agent tools or commands with small plugins.
 
 ## Contents
@@ -237,6 +237,8 @@ steps: # settings for one step; see below
     mcpServers: []
   review:
     maxCostUsd: 0.5
+    skills: [security]
+    tools: [read_file, search]
 ```
 
 The folder is always read from the default branch, so a pull request can't change the settings of its own run. The agent can't read or change it either, so it can't loosen its own limits.
@@ -258,15 +260,21 @@ If a model doesn't accept a setting, the run stops with the provider's error in 
 
 The top-level settings apply to every step. Anything under `steps.spec`, `steps.build`, `steps.fix` or `steps.review` replaces the setting of the same name in that step only. Lists are replaced too, not merged, so repeat any shared `ignorePaths` the step still needs.
 
-| Setting                                                                                                | `spec` | `build` | `fix` | `review` |
-| ------------------------------------------------------------------------------------------------------ | ------ | ------- | ----- | -------- |
-| `provider`, `model`, `effort`, `thinking`, `maxOutputTokens`, `ignorePaths`                            | yes    | yes     | yes   | yes      |
-| `cache`, `maxIterations`, `maxTokensPerRun`, `maxCostUsd`                                              |        | yes     | yes   | yes      |
-| `allowedCommands`, `commandTimeoutSeconds`                                                             |        | yes     | yes   |          |
-| `mcpServers`: names of the servers the step may use (default: all listed under top-level `mcpServers`) |        | yes     | yes   |          |
-| `skills`: names of the skills the step may load (default: all)                                         |        | yes     | yes   | yes      |
+| Setting                                                                     | `spec` | `build` | `fix` | `review`  |
+| --------------------------------------------------------------------------- | ------ | ------- | ----- | --------- |
+| `provider`, `model`, `effort`, `thinking`, `maxOutputTokens`, `ignorePaths` | yes    | yes     | yes   | yes       |
+| `cache`, `maxIterations`, `maxTokensPerRun`, `maxCostUsd`                   | yes    | yes     | yes   | yes       |
+| `allowedCommands`, `commandTimeoutSeconds`                                  |        | yes     | yes   |           |
+| `skills`: names of the skills the step may load                             | all    | all     | all   | all       |
+| `mcpServers`: names of servers from the top-level `mcpServers`              | all    | all     | all   | none      |
+| `tools`: names of the tools the step may use                                | none   | all     | all   | read-only |
 
-The spec step is a single model call with no tools, so the run limits and `cache` don't apply to it. The review step only reads code, so it has no commands or MCP servers. Instructions per step go under `prompts`.
+The last three rows show what a step gets when you don't set them. Use `[]` for none. Instructions per step go under `prompts`.
+
+- **`tools`** picks from `read_file`, `list_files`, `search`, `write_file`, `run_command` and any plugin tools. It can only narrow a step: spec and review accept just the first three, which are read-only. Skills and MCP tools have their own settings, and a review can always add comments.
+- **Spec** gets the files that look relevant in its prompt, so by default it needs no tools and is a single model call. List tools to let it explore the repo, which gives it more to work with but costs more. Skills and MCP servers can also add calls.
+- **Review** uses MCP servers only if you list them under `steps.review`, because it reads pull requests from anyone and those tools can send data out.
+- **Build and fix** need `write_file` to change anything. Without `run_command`, your `allowedCommands` still run once as checks after the agent finishes.
 
 A step that sets `provider` must set `model` too. The file only names a provider. Its key comes from the workflow or the server:
 
@@ -290,11 +298,11 @@ description: When a change needs a database migration.
 Create the file with `npm run migrate:new`. Never edit a migration that is already merged.
 ```
 
-During builds, `/fix` and reviews, the agent sees each skill's name and description, and calls `load_skill` to read the rest. The file format is [Agent Skills](https://agentskills.io), so you can copy in skills written for other agents. Only `SKILL.md` is read, so put scripts or templates it needs elsewhere in the repo.
+In every step, the agent sees each skill's name and description, and calls `load_skill` to read the rest. The file format is [Agent Skills](https://agentskills.io), so you can copy in skills written for other agents. Only `SKILL.md` is read, so put scripts or templates it needs elsewhere in the repo.
 
 ## MCP servers
 
-In Action mode, the agent can call tools on remote [MCP](https://modelcontextprotocol.io) servers during builds and `/fix`. List each server under `mcpServers` with its URL (HTTPS) and the exact tools the agent may call.
+In Action mode, the agent can call tools on remote [MCP](https://modelcontextprotocol.io) servers while it writes specs, builds and fixes, and in reviews if you [turn them on there](#settings-per-step). List each server under `mcpServers` with its URL (HTTPS) and the exact tools the agent may call.
 
 If a server needs a credential, save it as an Actions secret and pass it in the workflow, with one `<url> <header>: <value>` per line:
 
@@ -376,6 +384,7 @@ flowchart LR
   C -->|/fix| F[Fix]
   C -->|/review, new PR| R[Review]
   B --> SE[Agent session]
+  SP --> L
   F --> SE
   SE --> SB[Sandbox workspace]
   R --> SB
@@ -428,12 +437,12 @@ src/
 - **Who can trigger it:** only users with write or admin permission. Bots are ignored, which also prevents loops.
 - **Webhooks:** every delivery's HMAC signature is checked before anything runs.
 - **Permissions:** contents, issues and pull requests (write) and metadata (read). Nothing else.
-- **Reviews:** pull request code is read, never run, and the reviewing agent has no tool that writes, runs commands or reaches the network. Automatic reviews skip forks and bots, so opening a pull request from outside can't start a run.
+- **Reviews:** pull request code is read, never run, and the reviewing agent has no built-in tool that writes, runs commands or reaches the network. Only MCP servers you list under `steps.review` can add one. Automatic reviews skip forks and bots, so opening a pull request from outside can't start a run.
 - **Branches:** only pushes to `issueorchestrator/<n>`, never the default branch, never force-pushes, and only opens draft PRs.
 - **Limits:** every run has hard limits on iterations, tokens and cost, and every command has a timeout that kills its whole process group.
 - **File access:** the agent's tools can't leave the checkout (`..`, absolute paths and symlinks out are rejected) and can't read or write `.git`, `.env*`, `*.pem`, `*.key`, the `.orchestrator` folder or your `ignorePaths`. Those files are also never committed, even if a command creates them.
 - **Secrets:** API keys and tokens never go into prompts, comments, traces or logs. Commands run with a clean environment that holds none of IssueOrchestrator's secrets. The git token is passed per command and never written into the checkout.
-- **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, call the MCP tools you listed, and propose a draft PR that a human reviews. A steered review can only post a wrong comment, so don't treat a clean review as approval.
+- **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, call the MCP tools you listed, and propose a draft PR that a human reviews. A steered review can only post a wrong comment, unless you gave it MCP tools, so don't treat a clean review as approval.
 - **Provider keys:** a repo's settings can name a provider but not an address, so a settings change can't send a key anywhere else.
 - **MCP servers:** none by default, HTTPS only, and only the tools you list. A listed tool can receive repository content.
 - **Known limit:** the built-in `local` sandbox runs allowlisted commands on the host with network access. For repos where untrusted people can change the test scripts, run IssueOrchestrator in Action mode (a throwaway VM) or use a container sandbox plugin with networking off.

@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { builtinTools } from "../src/agent/tools.js";
 import { buildCommand } from "../src/commands/build.js";
+import { specCommand } from "../src/commands/spec.js";
 import { parseMcpCredentials } from "../src/config/mcp-credentials.js";
 import { SPEC_MARKER } from "../src/core/comments.js";
 import type { IssueOrchestratorEvent } from "../src/core/events.js";
@@ -247,6 +248,63 @@ describe("skills and MCP servers", () => {
     expect(llm.requests).toHaveLength(0);
     expect(posted.at(-1)).toMatch(message);
     expect(posted.join()).not.toContain("docs-token");
+  });
+
+  const label = { ...approve, kind: "issue_labeled", label: "ai:spec" } as IssueOrchestratorEvent;
+  const names = (request: { tools?: { name: string }[] }) => request.tools!.map((t) => t.name);
+
+  it("gives the spec step skills, MCP tools and only the read-only tools it lists", async () => {
+    const { github, posted } = fakeGitHub([], `${config}\nsteps: { spec: { tools: [read_file] } }`, {
+      [skillFile]: skill,
+    });
+    const { rt, llm } = runtime([
+      {
+        toolCalls: [
+          { name: "load_skill", input: { name: "greetings" } },
+          { name: "mcp__docs__docs_lookup", input: { term: "ahoy" } },
+          { name: "read_file", input: { path: "greet.js" } },
+          { name: "write_file", input: { path: "greet.js", content: "x" } },
+        ],
+      },
+      { text: "## Goal\nAhoy" },
+    ]);
+    const mcpCredentials = parseMcpCredentials(`${mcp.url} Authorization: Bearer docs-token`);
+    await handleEvent({ ...rt, commands: [specCommand], mcpCredentials }, github, label);
+    expect(names(llm.requests[0]!)).toEqual(["read_file", "load_skill", "mcp__docs__docs_lookup", "mcp__docs__broken"]);
+    const last = llm.requests[1]!.messages.at(-1)!;
+    expect(last.role === "tool" && last.results.map((r) => r.isError)).toEqual([false, false, false, true]);
+    expect(posted).toEqual([expect.stringContaining("## Goal\nAhoy")]);
+  });
+
+  it("keeps a spec to one uncached call by default, and never posts a stopped run as a spec", async () => {
+    const plain = fakeGitHub();
+    const { rt, llm } = runtime([{ text: "## Goal" }]);
+    const sandbox = { name: "none", createWorkspace: () => Promise.reject(new Error("not needed")) };
+    await handleEvent({ ...rt, commands: [specCommand], sandbox }, plain.github, label);
+    expect(plain.posted[0]).toContain("## Goal");
+    expect(llm.requests[0]!.tools).toEqual([]);
+    expect(llm.requests[0]!.cache).toBeUndefined();
+
+    const looping = fakeGitHub([], "steps: { spec: { tools: [list_files], maxIterations: 1 } }");
+    const loop = runtime([{ toolCalls: [{ name: "list_files", input: {} }] }]);
+    await handleEvent({ ...loop.rt, commands: [specCommand] }, looping.github, label);
+    expect(looping.posted).toEqual([expect.stringMatching(/couldn't finish `spec`[^]*no spec yet/)]);
+    expect(looping.posted[0]).not.toContain(SPEC_MARKER);
+  });
+
+  it("gives a build only the tools it lists", async () => {
+    const { github } = fakeGitHub(
+      [],
+      "allowedCommands: [npm test]\nsteps: { build: { tools: [read_file, write_file] } }",
+    );
+    const { rt, llm } = runtime([{ text: "done" }]);
+    await handleEvent(rt, github, approve);
+    expect(names(llm.requests[0]!)).toEqual(["read_file", "write_file"]);
+    expect(JSON.stringify(llm.requests[0]!.messages)).not.toContain("npm test");
+
+    const wrong = fakeGitHub([], "steps: { build: { tools: [typo] } }");
+    await handleEvent(rt, wrong.github, approve);
+    expect(wrong.posted.at(-1)).toMatch(/tools that don't exist: typo\. Available: read_file/);
   });
 
   it("limits a step to the skills it lists", async () => {

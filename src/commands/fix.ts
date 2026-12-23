@@ -1,4 +1,4 @@
-import { NO_CHECKS_NOTE, runAgentSession, STOP_NOTES } from "../core/agent-session.js";
+import { NO_CHECKS_NOTE, runAgentSession, runnableCommands, STOP_NOTES } from "../core/agent-session.js";
 import type { IssueOrchestratorEvent } from "../core/events.js";
 import type { Command } from "../plugins/types.js";
 import { fixTaskPrompt } from "../prompts/build.js";
@@ -51,7 +51,7 @@ export const fixCommand: Command = {
         pr,
         request: parseFixRequest(event.body) ?? "",
         location: isReviewComment ? { path: event.path, line: event.line, diffHunk: event.diffHunk } : undefined,
-        allowedCommands: config.allowedCommands,
+        allowedCommands: runnableCommands(config),
         extraInstructions: config.prompts.fix ?? config.prompts.build,
       }),
       commitTitle: `IssueOrchestrator: address review on #${prNumber}`,

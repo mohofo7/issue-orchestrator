@@ -1,14 +1,12 @@
-import { modelSettings } from "../config/repo-config.js";
-import { type AgentRun, runAgent } from "../agent/loop.js";
-import { type McpServer, openMcpTools } from "../agent/mcp.js";
-import { skillTools } from "../agent/skills.js";
-import { formatExec, runAllowedCommand, type ToolContext } from "../agent/tools.js";
+import type { AgentRun } from "../agent/loop.js";
+import { formatExec, pickTools, runAllowedCommand, type ToolContext } from "../agent/tools.js";
+import type { StepConfig } from "../config/repo-config.js";
 import type { CommandContext, Workspace } from "../plugins/types.js";
 import { BUILD_SYSTEM_PROMPT } from "../prompts/build.js";
 import { formatFooter } from "./comments.js";
 import { checkoutNewBranch, commit, diffStat, push, remoteBranchExists, stageChanges } from "./git.js";
 import { makeIgnoreMatcher } from "./repo-context.js";
-import { loadSkills } from "./skills.js";
+import { runStepAgent } from "./step-agent.js";
 
 export interface SessionOptions {
   /** Branch to clone: the default branch for a new build, the PR branch for a fix. */
@@ -39,6 +37,10 @@ export const STOP_NOTES: Record<AgentRun["stoppedBy"], string> = {
   max_output: "⚠️ A model response hit `maxOutputTokens`, so this change may be incomplete.",
 };
 
+/** The commands the agent itself can run. They also run as checks after its work, whatever its tools are. */
+export const runnableCommands = ({ tools, allowedCommands }: StepConfig): string[] =>
+  !tools || tools.includes("run_command") ? allowedCommands : [];
+
 async function runChecks(toolContext: ToolContext, commands: string[]): Promise<string[]> {
   const out: string[] = [];
   for (const command of commands) {
@@ -49,41 +51,21 @@ async function runChecks(toolContext: ToolContext, commands: string[]): Promise<
   return out;
 }
 
-/** The config's MCP servers with their auth headers from the workflow. */
-function mcpServers({ config, mcpCredentials }: CommandContext): McpServer[] {
-  const servers = Object.entries(config.mcpServers);
-  if (servers.length && !mcpCredentials) {
-    throw new Error(
-      "`mcpServers` only works when IssueOrchestrator runs as a GitHub Action. Remove it from the config.",
-    );
-  }
-  return servers.map(([name, { url, tools }]) => ({
-    name,
-    url,
-    tools,
-    headers: mcpCredentials?.[new URL(url).origin] ?? {},
-  }));
-}
-
 /**
  * The shared core of build and fix: clone into a sandbox, let the agent work,
  * then stage, check, commit and push. The workspace is always cleaned up.
  */
 export async function runAgentSession(ctx: CommandContext, options: SessionOptions): Promise<SessionResult> {
-  const { event, config, github, llm, model, sandbox, tools, trace } = ctx;
+  const { event, config, github, model, sandbox, trace } = ctx;
   const started = Date.now();
   const info = await github.getRepoInfo(event.repo);
   if (options.branch === info.defaultBranch) throw new Error("Refusing to push to the default branch.");
 
-  const skills = await trace.span("load_skills", () =>
-    loadSkills(github, event.repo, info.defaultBranch, config.skills),
-  );
-  const servers = mcpServers(ctx);
+  const tools = pickTools(ctx.tools, config.tools);
   const token = await github.getToken();
   const workspace: Workspace = await trace.span("create_workspace", () =>
     sandbox.createWorkspace({ cloneUrl: info.cloneUrl, token, ref: options.cloneRef }),
   );
-  let mcp: Awaited<ReturnType<typeof openMcpTools>> | undefined;
   try {
     if (options.newBranch) {
       if (await remoteBranchExists(workspace, options.branch, token)) {
@@ -101,18 +83,7 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
       allowedCommands: config.allowedCommands,
       commandTimeoutMs: config.commandTimeoutSeconds * 1000,
     };
-    if (servers.length) mcp = await trace.span("connect_mcp_servers", () => openMcpTools(servers, ctx.log));
-    const run = await runAgent({
-      llm,
-      model,
-      settings: { ...modelSettings(config), cache: config.cache },
-      system: BUILD_SYSTEM_PROMPT,
-      task: options.task,
-      tools: [...tools, ...skillTools(skills), ...(mcp?.tools ?? [])],
-      toolContext,
-      limits: { maxIterations: config.maxIterations, maxTokens: config.maxTokensPerRun, maxCostUsd: config.maxCostUsd },
-      trace,
-    });
+    const run = await runStepAgent(ctx, { system: BUILD_SYSTEM_PROMPT, task: options.task, tools, toolContext });
 
     const changed = await trace.span("stage_changes", () => stageChanges(workspace, isIgnored));
     let checks: string[] = [];
@@ -135,7 +106,6 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
     });
     return { run, changed, checks, diffStat: stat, footer };
   } finally {
-    await mcp?.close();
     await workspace.dispose();
   }
 }

@@ -14,6 +14,8 @@ import { handleEvent, type Runtime } from "../src/core/orchestrator.js";
 import { createGitHubClient, type GitHubClient, type Permission } from "../src/github/client.js";
 import { localSandbox } from "../src/sandbox/local.js";
 import { noopTracer } from "../src/tracing/noop.js";
+import { parseMcpCredentials } from "../src/config/mcp-credentials.js";
+import { startMcpServer } from "./helpers/mcp-server.js";
 import { scriptedLlm, type Step } from "./helpers/scripted-llm.js";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -199,6 +201,29 @@ describe("review flow", () => {
       review: { commitSha: "abc", comments: [{ path: "greet.js", line: 2, body: "Callers pass a string." }] },
     });
     expect(reviews[0]!.review.body).toContain("Breaks callers that pass a string.");
+  });
+
+  it("uses MCP servers only when the review step names them, and only the tools it lists", async () => {
+    const mcp = await startMcpServer("t");
+    try {
+      const servers = `mcpServers: { docs: { url: "${mcp.url}", tools: [docs.lookup] } }\n`;
+      for (const [steps, expected] of [
+        ["", ["read_file", "list_files", "search", "add_comment"]],
+        [
+          "steps: { review: { mcpServers: [docs], tools: [search] } }",
+          ["search", "add_comment", "mcp__docs__docs_lookup"],
+        ],
+      ] as const) {
+        const { github, reviews } = fakeGitHub({ config: servers + steps });
+        const { rt, llm } = runtime([{ text: "Looks good." }]);
+        const mcpCredentials = parseMcpCredentials(`${mcp.url} Authorization: Bearer t`);
+        await handleEvent({ ...rt, mcpCredentials }, github, comment("/review"));
+        expect(reviews).toHaveLength(1);
+        expect(llm.requests[0]!.tools!.map((t) => t.name).sort()).toEqual([...expected].sort());
+      }
+    } finally {
+      await mcp.close();
+    }
   });
 
   it("reviews new PRs only when autoReview is on and the author has write access", async () => {

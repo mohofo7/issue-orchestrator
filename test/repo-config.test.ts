@@ -97,10 +97,15 @@ steps:
       const result = parseRepoConfig(text);
       return result.ok ? "" : result.error;
     };
-    expect(error("steps: { spec: { maxIterations: 5 } }")).toMatch(/maxIterations/);
+    expect(error("steps: { spec: { commandTimeoutSeconds: 60 } }")).toMatch(/commandTimeoutSeconds/);
+    for (const step of ["spec", "review"]) {
+      for (const tool of ["write_file", "run_command", "plugin_tool"]) {
+        expect(error(`steps: { ${step}: { tools: [${tool}] } }`)).toMatch(/read_file/);
+      }
+      expect(error(`steps: { ${step}: { mcpServers: [docs] } }`)).toMatch(/Not listed in mcpServers: docs/);
+    }
     expect(error("steps: { deploy: {} }")).toMatch(/deploy/);
     expect(error("steps: { review: { allowedCommands: [npm test] } }")).toMatch(/allowedCommands/);
-    expect(error("steps: { spec: { cache: 1h } }")).toMatch(/cache/);
     expect(error("model: m\nsteps: { fix: { provider: openai } }")).toMatch(/Set a model for this step too/);
     expect(error("effort: extreme")).toMatch(/effort/);
     expect(error("steps: { build: { maxCostUsd: 500 } }")).toMatch(/maxCostUsd/);
