@@ -40,6 +40,18 @@ const STOP_REASONS: Record<string, LlmResponse["stopReason"]> = {
   max_tokens: "max_tokens",
 };
 
+/** Nothing is sent for a setting that isn't set, so the model's default applies. A model that rejects one says so in its error. */
+function modelOptions({ model, thinking, effort, cache }: LlmRequest) {
+  // Sonnet 5.5 rejects "disabled" and has its own way to turn thinking off.
+  const off = model.includes("claude-sonnet-5-5") ? ("between_tools" as const) : ("disabled" as const);
+  return {
+    ...(thinking ? { thinking: { type: thinking === "on" ? ("adaptive" as const) : off } } : {}),
+    ...(effort ? { output_config: { effort } } : {}),
+    // Top-level: the API moves the breakpoint to the end of the conversation on each call.
+    ...(cache && cache !== "off" ? { cache_control: { type: "ephemeral" as const, ttl: cache } } : {}),
+  };
+}
+
 export function createAnthropicProvider(options: LlmProviderOptions): LlmProvider {
   // With no apiKey the SDK falls back to ANTHROPIC_API_KEY and other standard credentials.
   const client = new Anthropic({
@@ -50,10 +62,12 @@ export function createAnthropicProvider(options: LlmProviderOptions): LlmProvide
   return {
     name: "anthropic",
     async generate(request: LlmRequest): Promise<LlmResponse> {
-      const response = await client.messages.create({
+      // Streamed because the SDK refuses long responses otherwise.
+      const stream = client.messages.stream({
         model: request.model,
         max_tokens: request.maxTokens,
         system: request.system,
+        ...modelOptions(request),
         messages: toAnthropicMessages(request.messages),
         ...(request.tools?.length
           ? {
@@ -65,6 +79,7 @@ export function createAnthropicProvider(options: LlmProviderOptions): LlmProvide
             }
           : {}),
       });
+      const response = await stream.finalMessage();
       if (response.stop_reason === "refusal") {
         throw new Error(`The model declined the request (${response.stop_details?.category ?? "no category"}).`);
       }
@@ -87,6 +102,8 @@ export function createAnthropicProvider(options: LlmProviderOptions): LlmProvide
             (response.usage.cache_read_input_tokens ?? 0) +
             (response.usage.cache_creation_input_tokens ?? 0),
           outputTokens: response.usage.output_tokens,
+          cacheReadTokens: response.usage.cache_read_input_tokens ?? 0,
+          cacheWriteTokens: response.usage.cache_creation_input_tokens ?? 0,
         },
       };
     },

@@ -246,6 +246,20 @@ describe("skills and MCP servers", () => {
     expect(posted.join()).not.toContain("docs-token");
   });
 
+  it("limits a step to the skills it lists", async () => {
+    const files = { [skillFile]: skill, ".github/skills/other/SKILL.md": skill };
+    const { github } = fakeGitHub([], "steps: { build: { skills: [greetings] } }", files);
+    const { rt, llm } = runtime([{ text: "done" }]);
+    await handleEvent(rt, github, approve);
+    const { description } = llm.requests[0]!.tools!.find((t) => t.name === "load_skill")!;
+    expect(description).toContain("- greetings:");
+    expect(description).not.toContain("- other:");
+
+    const wrong = fakeGitHub([], "steps: { build: { skills: [typo] } }", files);
+    await handleEvent(rt, wrong.github, approve);
+    expect(wrong.posted.at(-1)).toContain("skills that don't exist: typo");
+  });
+
   it("names a broken skill file", async () => {
     const { github, posted } = fakeGitHub([], null, { [skillFile]: "no front matter" });
     await handleEvent(runtime([{ text: "unused" }]).rt, github, approve);

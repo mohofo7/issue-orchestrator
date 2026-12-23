@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { parseMcpCredentials } from "../src/config/mcp-credentials.js";
 import { formatSkill, parseSkill } from "../src/config/skill-file.js";
-import { defaultRepoConfig, parseRepoConfig } from "../src/config/repo-config.js";
+import { configForStep, defaultRepoConfig, parseRepoConfig } from "../src/config/repo-config.js";
 
 describe("parseRepoConfig", () => {
   it("uses safe defaults when the file is missing or empty", () => {
@@ -56,6 +56,45 @@ maxCostUsd: 0.5
     expect(parse("https://mcp.example.com/mcp", "[]")).toBe(false);
     expect(parse("http://mcp.example.com/mcp", "[lookup]")).toBe(false);
     expect(parse("http://localhost.evil.test/mcp", "[lookup]")).toBe(false);
+  });
+});
+
+describe("steps", () => {
+  const yml = `
+model: shared
+maxCostUsd: 1
+allowedCommands: [npm test]
+mcpServers:
+  docs: { url: "https://a.test", tools: [x] }
+  wiki: { url: "https://b.test", tools: [y] }
+steps:
+  spec: { model: small, effort: low, thinking: off }
+  build: { model: big, maxCostUsd: 5, mcpServers: [docs] }
+  fix: { allowedCommands: [], mcpServers: [], skills: [tests] }
+`;
+
+  it("uses a step's own settings over the shared ones", () => {
+    const result = parseRepoConfig(yml);
+    if (!result.ok) throw new Error(result.error);
+    const step = (name: string) => configForStep(result.config, name);
+    expect(step("spec")).toMatchObject({ model: "small", maxCostUsd: 1, effort: "low", thinking: "off", cache: "5m" });
+    expect(step("build")).toMatchObject({ model: "big", maxCostUsd: 5, allowedCommands: ["npm test"] });
+    expect(Object.keys(step("build").mcpServers)).toEqual(["docs"]);
+    expect(step("fix")).toMatchObject({ model: "shared", allowedCommands: [], mcpServers: {}, skills: ["tests"] });
+    expect(step("a-plugin-command")).toEqual(result.config);
+  });
+
+  it("rejects settings a step can't use, loose limits and unknown servers", () => {
+    const error = (text: string) => {
+      const result = parseRepoConfig(text);
+      return result.ok ? "" : result.error;
+    };
+    expect(error("steps: { spec: { maxIterations: 5 } }")).toMatch(/maxIterations/);
+    expect(error("steps: { spec: { cache: 1h } }")).toMatch(/cache/);
+    expect(error("effort: extreme")).toMatch(/effort/);
+    expect(error("steps: { review: {} }")).toMatch(/review/);
+    expect(error("steps: { build: { maxCostUsd: 500 } }")).toMatch(/maxCostUsd/);
+    expect(error("steps: { fix: { mcpServers: [docs] } }")).toMatch(/Not listed in mcpServers: docs/);
   });
 });
 

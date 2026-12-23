@@ -80,6 +80,11 @@ mcpServers:
     expect(next).not.toMatch(/triggers|docs/);
   });
 
+  it("keeps settings the form doesn't show", () => {
+    const steps = "prompts:\n  fix: Be quick\nsteps:\n  fix:\n    model: small # cheap\n    allowedCommands: []\n";
+    expect(updateYaml(`model: old\n${steps}`, { model: "new" })).toBe(`model: new\n${steps}`);
+  });
+
   it("starts a new file, and leaves an unchanged one alone", () => {
     expect(updateYaml("", { prompts: { spec: "Be brief" } })).toBe("prompts:\n  spec: Be brief\n");
     const same = { model: "old", triggers: { specLabel: "spec-me" }, allowedCommands: ["npm test"] };

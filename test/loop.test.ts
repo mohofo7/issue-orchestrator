@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { runAgent } from "../src/agent/loop.js";
 import { builtinTools, type ToolContext } from "../src/agent/tools.js";
+import { estimateCostUsd } from "../src/llm/pricing.js";
 import { makeIgnoreMatcher } from "../src/core/repo-context.js";
 import { noopTracer } from "../src/tracing/noop.js";
 import { scriptedLlm, type Step } from "./helpers/scripted-llm.js";
@@ -27,6 +28,7 @@ async function run(
   const result = await runAgent({
     llm,
     model,
+    settings: { maxTokens: 16_000 },
     system: "sys",
     task: "do it",
     tools: builtinTools,
@@ -45,7 +47,7 @@ describe("runAgent", () => {
       { text: "- Added a.txt" },
     ]);
     expect(result).toMatchObject({ summary: "- Added a.txt", stoppedBy: "done", iterations: 3, toolCalls: 2 });
-    expect(result.usage).toEqual({ inputTokens: 300, outputTokens: 30 });
+    expect(result.usage).toMatchObject({ inputTokens: 300, outputTokens: 30 });
     const last = llm.requests[2]!.messages.at(-1)!;
     expect(last).toMatchObject({ role: "tool", results: [{ content: "hello", isError: false }] });
     expect(llm.requests[0]!.tools!.map((t) => t.name)).toEqual([
@@ -78,6 +80,18 @@ describe("runAgent", () => {
     });
   });
 
+  it("doesn't run tool calls from a response that was cut off", async () => {
+    const { result, llm } = await run([
+      { toolCalls: [{ name: "write_file", input: { path: "a.txt", content: "half a fi" } }], cutOff: true },
+      { toolCalls: [{ name: "read_file", input: { path: "a.txt" } }] },
+      { text: "- Did some", cutOff: true },
+    ]);
+    const results = (request: number) => llm.requests[request]!.messages.at(-1);
+    expect(results(1)).toMatchObject({ results: [{ isError: true, content: expect.stringMatching(/^Not run/) }] });
+    expect(results(2)).toMatchObject({ results: [{ isError: true }] }); // the half file was never written
+    expect(result.stoppedBy).toBe("max_output");
+  });
+
   const forever: Step[] = [{ toolCalls: [{ name: "list_files", input: {} }], usage: [100_000, 1000] }];
 
   it("stops at the iteration limit", async () => {
@@ -105,5 +119,21 @@ describe("runAgent", () => {
     );
     expect(result.stoppedBy).toBe("max_tokens");
     expect(result.costUsd).toBeUndefined();
+  });
+});
+
+describe("estimateCostUsd", () => {
+  const usage = { inputTokens: 100_000, outputTokens: 1_000, cacheReadTokens: 80_000, cacheWriteTokens: 10_000 };
+
+  it("prices cached tokens on their own", () => {
+    // 10k * $2 + 80k * $0.10 + 10k * $2.50 + 1k * $10, per million
+    expect(estimateCostUsd("claude-sonnet-5-5", usage, "5m")).toBeCloseTo(0.063);
+    expect(estimateCostUsd("claude-sonnet-5-5", usage, "1h")).toBeCloseTo(0.078); // the write costs $4
+  });
+
+  it("uses Haiku's higher price for long prompts", () => {
+    const cost = (inputTokens: number) => estimateCostUsd("claude-haiku-5-5", { inputTokens, outputTokens: 0 });
+    expect(cost(100_000)).toBeCloseTo(0.01);
+    expect(cost(200_000)).toBeCloseTo(0.1);
   });
 });
