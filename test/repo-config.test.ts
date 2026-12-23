@@ -84,6 +84,14 @@ steps:
     expect(step("a-plugin-command")).toEqual(result.config);
   });
 
+  it("lets every step name its own provider", () => {
+    for (const name of ["spec", "build", "fix", "review"]) {
+      const result = parseRepoConfig(`provider: anthropic\nsteps: { ${name}: { provider: openai, model: gpt } }`);
+      if (!result.ok) throw new Error(result.error);
+      expect(configForStep(result.config, name)).toMatchObject({ provider: "openai", model: "gpt" });
+    }
+  });
+
   it("rejects settings a step can't use, loose limits and unknown servers", () => {
     const error = (text: string) => {
       const result = parseRepoConfig(text);
@@ -93,6 +101,7 @@ steps:
     expect(error("steps: { deploy: {} }")).toMatch(/deploy/);
     expect(error("steps: { review: { allowedCommands: [npm test] } }")).toMatch(/allowedCommands/);
     expect(error("steps: { spec: { cache: 1h } }")).toMatch(/cache/);
+    expect(error("model: m\nsteps: { fix: { provider: openai } }")).toMatch(/Set a model for this step too/);
     expect(error("effort: extreme")).toMatch(/effort/);
     expect(error("steps: { build: { maxCostUsd: 500 } }")).toMatch(/maxCostUsd/);
     expect(error("steps: { fix: { mcpServers: [docs] } }")).toMatch(/Not listed in mcpServers: docs/);

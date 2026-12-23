@@ -9,13 +9,21 @@ inputs:
     description: Token used to read the repo and post comments.
     default: ${{ github.token }}
   provider:
-    description: LLM provider, "anthropic" or "openai" (openai also covers OpenAI-compatible servers).
+    description: >-
+      Default LLM provider, "anthropic" or "openai" (openai also covers OpenAI-compatible servers).
+      Steps can use another one, set in .orchestrator/config.yml.
     default: anthropic
   api-key:
-    description: API key for the provider. Pass it from a repository secret.
+    description: API key for the default provider. Pass it from a repository secret.
+    required: false
+  anthropic-api-key:
+    description: Anthropic API key, for steps that set "provider" to anthropic. Pass it from a repository secret.
+    required: false
+  openai-api-key:
+    description: OpenAI API key, for steps that set "provider" to openai. Pass it from a repository secret.
     required: false
   base-url:
-    description: Custom endpoint for an OpenAI-compatible server, for example https://openrouter.ai/api/v1.
+    description: Custom endpoint for the default provider, such as an OpenAI-compatible server, for example https://openrouter.ai/api/v1.
     required: false
   model:
     description: Default model. Repos can override it in .orchestrator/config.yml.

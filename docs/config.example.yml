@@ -26,6 +26,7 @@ prompts:
 #   spec:
 #     model: claude-haiku-5-5
 #   build:
+#     provider: anthropic # needs that provider's key in the workflow or on the server
 #     model: claude-opus-5-5
 #     effort: high
 #     maxCostUsd: 5

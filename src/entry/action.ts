@@ -23,7 +23,8 @@ const actionsLogger: Logger = {
 
 async function main(): Promise<void> {
   const apiKey = input("api-key");
-  if (apiKey) core.setSecret(apiKey);
+  const apiKeys = { anthropic: input("anthropic-api-key"), openai: input("openai-api-key") };
+  for (const key of [apiKey, ...Object.values(apiKeys)]) if (key) core.setSecret(key);
   // The Langfuse tracer reads the standard LANGFUSE_* env vars.
   for (const [name, env] of [
     ["langfuse-public-key", "LANGFUSE_PUBLIC_KEY"],
@@ -38,6 +39,7 @@ async function main(): Promise<void> {
   const config = appConfigSchema.parse({
     provider: input("provider"),
     apiKey,
+    apiKeys,
     baseUrl: input("base-url"),
     model: input("model"),
     tracer: input("tracer"),

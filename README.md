@@ -14,7 +14,7 @@
 - **Review loop.** Start a review comment with `/fix` and it pushes a new commit and replies in the thread.
 - **Code review.** Comment `/review` on any pull request, or turn on `autoReview` to get a review with inline comments on every new one.
 - **Observable.** Each run is a [Langfuse](https://langfuse.com) trace: every step, tool call and model call, with tokens, cost, latency and errors.
-- **Your models.** Claude (default `claude-sonnet-5-5`), OpenAI, or any OpenAI-compatible server (OpenRouter, Ollama, vLLM...).
+- **Your models.** Claude (default `claude-sonnet-5-5`), OpenAI, or any OpenAI-compatible server (OpenRouter, Ollama, vLLM...). Each step can use a different one.
 - **Runs where you want.** As a GitHub Action with no server, or as a GitHub App on any host (Docker, Fly.io, Railway, a VPS).
 - **Settings per step.** Use a small model for specs and a strong one for builds, each with its own effort, thinking, limits, commands, skills and MCP servers.
 - **Pluggable.** Swap the model provider, sandbox, tracer, agent tools or commands with small plugins.
@@ -90,6 +90,7 @@ jobs:
       - uses: mohofo7/issue-orchestrator@v0
         with:
           api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          # openai-api-key: ${{ secrets.OPENAI_API_KEY }} # to use both providers; see "Settings per step"
           # provider: openai            # or any OpenAI-compatible server:
           # base-url: https://openrouter.ai/api/v1
           # model: some/model
@@ -133,19 +134,19 @@ Then:
 
 IssueOrchestrator is a plain Node.js server in a Docker image. It needs Node 22 and `git`, and listens on `PORT` (default 3000).
 
-| Variable                                                          | Required | Description                                                            |
-| ----------------------------------------------------------------- | -------- | ---------------------------------------------------------------------- |
-| `GITHUB_APP_ID`                                                   | yes      | The App ID                                                             |
-| `GITHUB_PRIVATE_KEY`                                              | yes      | The PEM text (newlines as `\n` are fine) or a path to the `.pem` file  |
-| `GITHUB_WEBHOOK_SECRET`                                           | yes      | The webhook secret                                                     |
-| `ISSUEORCHESTRATOR_PROVIDER`                                      | no       | `anthropic` (default) or `openai`                                      |
-| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`                            | yes*     | Key for the provider (*not needed for local servers like Ollama)       |
-| `ISSUEORCHESTRATOR_BASE_URL`                                      | no       | OpenAI-compatible endpoint, e.g. `https://openrouter.ai/api/v1`        |
-| `ISSUEORCHESTRATOR_MODEL`                                         | no*      | Default model (*required for `openai`)                                 |
-| `ISSUEORCHESTRATOR_TRACER`                                        | no       | `none` (default) or `langfuse`                                         |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | no       | For the Langfuse tracer                                                |
-| `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages                                        |
-| `GITHUB_API_URL`                                                  | no       | For GitHub Enterprise Server, e.g. `https://github.example.com/api/v3` |
+| Variable                                                          | Required | Description                                                                                      |
+| ----------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| `GITHUB_APP_ID`                                                   | yes      | The App ID                                                                                       |
+| `GITHUB_PRIVATE_KEY`                                              | yes      | The PEM text (newlines as `\n` are fine) or a path to the `.pem` file                            |
+| `GITHUB_WEBHOOK_SECRET`                                           | yes      | The webhook secret                                                                               |
+| `ISSUEORCHESTRATOR_PROVIDER`                                      | no       | `anthropic` (default) or `openai`                                                                |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`                            | yes*     | Key for the provider (*not needed for local servers like Ollama)                                 |
+| `ISSUEORCHESTRATOR_BASE_URL`                                      | no       | OpenAI-compatible endpoint, e.g. `https://openrouter.ai/api/v1`; used only by the provider above |
+| `ISSUEORCHESTRATOR_MODEL`                                         | no*      | Default model (*required for `openai`)                                                           |
+| `ISSUEORCHESTRATOR_TRACER`                                        | no       | `none` (default) or `langfuse`                                                                   |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | no       | For the Langfuse tracer                                                                          |
+| `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages                                                                  |
+| `GITHUB_API_URL`                                                  | no       | For GitHub Enterprise Server, e.g. `https://github.example.com/api/v3`                           |
 
 See [`.env.example`](.env.example) for the full list.
 
@@ -193,6 +194,7 @@ A repo keeps all its settings in one optional folder, `.orchestrator`. Without i
 Every field in `config.yml` is optional and has a safe default:
 
 ```yaml
+provider: anthropic # or openai; default: the server's or workflow's provider
 model: claude-sonnet-5-5 # default: the server's model
 effort: medium # low, medium, high, xhigh or max; default: the model's own
 thinking: on # on or off; default: the model's own
@@ -223,7 +225,8 @@ mcpServers: # remote tools, Action mode only; none by default
     tools: [search_docs]
 steps: # settings for one step; see below
   spec:
-    model: claude-haiku-5-5
+    provider: openai # needs its own model and an OpenAI key; see below
+    model: gpt-6-luna
     effort: low
   build:
     model: claude-opus-5-5
@@ -257,13 +260,22 @@ The top-level settings apply to every step. Anything under `steps.spec`, `steps.
 
 | Setting                                                                                                | `spec` | `build` | `fix` | `review` |
 | ------------------------------------------------------------------------------------------------------ | ------ | ------- | ----- | -------- |
-| `model`, `effort`, `thinking`, `maxOutputTokens`, `ignorePaths`                                        | yes    | yes     | yes   | yes      |
+| `provider`, `model`, `effort`, `thinking`, `maxOutputTokens`, `ignorePaths`                            | yes    | yes     | yes   | yes      |
 | `cache`, `maxIterations`, `maxTokensPerRun`, `maxCostUsd`                                              |        | yes     | yes   | yes      |
 | `allowedCommands`, `commandTimeoutSeconds`                                                             |        | yes     | yes   |          |
 | `mcpServers`: names of the servers the step may use (default: all listed under top-level `mcpServers`) |        | yes     | yes   |          |
 | `skills`: names of the skills the step may load (default: all)                                         |        | yes     | yes   | yes      |
 
-The spec step is a single model call with no tools, so the run limits and `cache` don't apply to it. The review step only reads code, so it has no commands or MCP servers. Instructions per step go under `prompts`. All steps use the same provider and API key.
+The spec step is a single model call with no tools, so the run limits and `cache` don't apply to it. The review step only reads code, so it has no commands or MCP servers. Instructions per step go under `prompts`.
+
+A step that sets `provider` must set `model` too. The file only names a provider. Its key comes from the workflow or the server:
+
+| Provider    | GitHub Action input | Server variable     |
+| ----------- | ------------------- | ------------------- |
+| `anthropic` | `anthropic-api-key` | `ANTHROPIC_API_KEY` |
+| `openai`    | `openai-api-key`    | `OPENAI_API_KEY`    |
+
+The default provider can use `api-key` instead. A custom `base-url` applies only to the default provider, so no other key is ever sent there. On a server, a repo can use any provider you set a key for.
 
 ## Skills
 
@@ -422,6 +434,7 @@ src/
 - **File access:** the agent's tools can't leave the checkout (`..`, absolute paths and symlinks out are rejected) and can't read or write `.git`, `.env*`, `*.pem`, `*.key`, the `.orchestrator` folder or your `ignorePaths`. Those files are also never committed, even if a command creates them.
 - **Secrets:** API keys and tokens never go into prompts, comments, traces or logs. Commands run with a clean environment that holds none of IssueOrchestrator's secrets. The git token is passed per command and never written into the checkout.
 - **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, call the MCP tools you listed, and propose a draft PR that a human reviews. A steered review can only post a wrong comment, so don't treat a clean review as approval.
+- **Provider keys:** a repo's settings can name a provider but not an address, so a settings change can't send a key anywhere else.
 - **MCP servers:** none by default, HTTPS only, and only the tools you list. A listed tool can receive repository content.
 - **Known limit:** the built-in `local` sandbox runs allowlisted commands on the host with network access. For repos where untrusted people can change the test scripts, run IssueOrchestrator in Action mode (a throwaway VM) or use a container sandbox plugin with networking off.
 
