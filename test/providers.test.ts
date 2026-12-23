@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createAnthropicProvider } from "../src/llm/anthropic.js";
 import { createOpenAiProvider } from "../src/llm/openai.js";
 import type { ChatMessage, LlmRequest } from "../src/plugins/types.js";
+import { sendAnthropicStream } from "./helpers/anthropic-sse.js";
 
 let server: Server;
 let baseUrl = "";
@@ -19,6 +20,7 @@ beforeAll(async () => {
     let data = "";
     for await (const chunk of req) data += chunk;
     bodies.push(JSON.parse(data));
+    if (req.url === "/v1/messages") return sendAnthropicStream(res, reply as Parameters<typeof sendAnthropicStream>[1]);
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(reply));
   });
   await new Promise<void>((r) => server.listen(0, r));
@@ -56,7 +58,7 @@ describe("anthropic provider", () => {
     expect(res).toMatchObject({
       stopReason: "tool_use",
       toolCalls: [{ id: "tu_1", name: "read_file", input: { path: "a" } }],
-      usage: { inputTokens: 100, outputTokens: 5 },
+      usage: { inputTokens: 100, outputTokens: 5, cacheReadTokens: 90 },
     });
 
     const messages: ChatMessage[] = [
@@ -72,6 +74,42 @@ describe("anthropic provider", () => {
       content: [{ type: "tool_result", tool_use_id: "tu_1", content: "file text", is_error: false }],
     });
     expect(sent.tools[0]!.input_schema).toEqual(tools[0]!.inputSchema);
+  });
+});
+
+describe("model settings", () => {
+  const request = { system: "s", maxTokens: 100, messages: [{ role: "user" as const, content: "go" }] };
+
+  it("sends Claude only the settings that are set", async () => {
+    reply = { model: "m", content: [], stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 } };
+    const llm = createAnthropicProvider({ apiKey: "k", baseUrl });
+    const sent = async (extra: Partial<LlmRequest>, model = "claude-opus-5-6") => {
+      await llm.generate({ ...request, model, ...extra });
+      const { thinking, output_config, cache_control } = bodies.at(-1)!;
+      return { thinking, output_config, cache_control };
+    };
+    expect(await sent({})).toEqual({});
+    expect(await sent({ thinking: "on", effort: "high", cache: "1h" })).toEqual({
+      thinking: { type: "adaptive" },
+      output_config: { effort: "high" },
+      cache_control: { type: "ephemeral", ttl: "1h" },
+    });
+    expect(await sent({ thinking: "off", cache: "off" }, "claude-haiku-5-5")).toEqual({
+      thinking: { type: "disabled" },
+    });
+    expect(await sent({ thinking: "off" }, "claude-sonnet-5-5")).toEqual({ thinking: { type: "between_tools" } });
+  });
+
+  it("maps thinking and effort to reasoning_effort for OpenAI", async () => {
+    reply = { model: "m", choices: [{ finish_reason: "stop", message: { content: "ok" } }] };
+    const llm = createOpenAiProvider({ baseUrl });
+    const sent = async (extra: Partial<LlmRequest>) => {
+      await llm.generate({ ...request, model: "m", ...extra });
+      return bodies.at(-1)!.reasoning_effort;
+    };
+    expect(await sent({ thinking: "on", cache: "5m" })).toBeUndefined();
+    expect(await sent({ effort: "low" })).toBe("low");
+    expect(await sent({ thinking: "off", effort: "low" })).toBe("none");
   });
 });
 

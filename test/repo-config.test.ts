@@ -68,7 +68,7 @@ mcpServers:
   docs: { url: "https://a.test", tools: [x] }
   wiki: { url: "https://b.test", tools: [y] }
 steps:
-  spec: { model: small }
+  spec: { model: small, effort: low, thinking: off }
   build: { model: big, maxCostUsd: 5, mcpServers: [docs] }
   fix: { allowedCommands: [], mcpServers: [], skills: [tests] }
 `;
@@ -77,7 +77,7 @@ steps:
     const result = parseRepoConfig(yml);
     if (!result.ok) throw new Error(result.error);
     const step = (name: string) => configForStep(result.config, name);
-    expect(step("spec")).toMatchObject({ model: "small", maxCostUsd: 1 });
+    expect(step("spec")).toMatchObject({ model: "small", maxCostUsd: 1, effort: "low", thinking: "off", cache: "5m" });
     expect(step("build")).toMatchObject({ model: "big", maxCostUsd: 5, allowedCommands: ["npm test"] });
     expect(Object.keys(step("build").mcpServers)).toEqual(["docs"]);
     expect(step("fix")).toMatchObject({ model: "shared", allowedCommands: [], mcpServers: {}, skills: ["tests"] });
@@ -92,6 +92,8 @@ steps:
     expect(error("steps: { spec: { maxIterations: 5 } }")).toMatch(/maxIterations/);
     expect(error("steps: { deploy: {} }")).toMatch(/deploy/);
     expect(error("steps: { review: { allowedCommands: [npm test] } }")).toMatch(/allowedCommands/);
+    expect(error("steps: { spec: { cache: 1h } }")).toMatch(/cache/);
+    expect(error("effort: extreme")).toMatch(/effort/);
     expect(error("steps: { build: { maxCostUsd: 500 } }")).toMatch(/maxCostUsd/);
     expect(error("steps: { fix: { mcpServers: [docs] } }")).toMatch(/Not listed in mcpServers: docs/);
   });

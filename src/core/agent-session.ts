@@ -1,3 +1,4 @@
+import { modelSettings } from "../config/repo-config.js";
 import { type AgentRun, runAgent } from "../agent/loop.js";
 import { type McpServer, openMcpTools } from "../agent/mcp.js";
 import { skillTools } from "../agent/skills.js";
@@ -35,6 +36,7 @@ export const STOP_NOTES: Record<AgentRun["stoppedBy"], string> = {
   max_iterations: "⚠️ The agent hit the iteration limit, so this change may be incomplete.",
   max_tokens: "⚠️ The agent hit the token limit, so this change may be incomplete.",
   max_cost: "⚠️ The agent hit the cost limit, so this change may be incomplete.",
+  max_output: "⚠️ A model response hit `maxOutputTokens`, so this change may be incomplete.",
 };
 
 async function runChecks(toolContext: ToolContext, commands: string[]): Promise<string[]> {
@@ -103,6 +105,7 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
     const run = await runAgent({
       llm,
       model,
+      settings: { ...modelSettings(config), cache: config.cache },
       system: BUILD_SYSTEM_PROMPT,
       task: options.task,
       tools: [...tools, ...skillTools(skills), ...(mcp?.tools ?? [])],

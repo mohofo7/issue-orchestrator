@@ -16,7 +16,7 @@
 - **Observable.** Each run is a [Langfuse](https://langfuse.com) trace: every step, tool call and model call, with tokens, cost, latency and errors.
 - **Your models.** Claude (default `claude-sonnet-5-5`), OpenAI, or any OpenAI-compatible server (OpenRouter, Ollama, vLLM...).
 - **Runs where you want.** As a GitHub Action with no server, or as a GitHub App on any host (Docker, Fly.io, Railway, a VPS).
-- **Settings per step.** Use a small model for specs and a strong one for builds, each with its own limits, commands, skills and MCP servers.
+- **Settings per step.** Use a small model for specs and a strong one for builds, each with its own effort, thinking, limits, commands, skills and MCP servers.
 - **Pluggable.** Swap the model provider, sandbox, tracer, agent tools or commands with small plugins.
 
 ## Contents
@@ -194,6 +194,10 @@ Every field in `config.yml` is optional and has a safe default:
 
 ```yaml
 model: claude-sonnet-5-5 # default: the server's model
+effort: medium # low, medium, high, xhigh or max; default: the model's own
+thinking: on # on or off; default: the model's own
+maxOutputTokens: 16000 # per response, thinking included
+cache: 5m # 5m, 1h or off
 triggers:
   specLabel: ai:spec
   buildLabel: ai:build
@@ -220,8 +224,10 @@ mcpServers: # remote tools, Action mode only; none by default
 steps: # settings for one step; see below
   spec:
     model: claude-haiku-5-5
+    effort: low
   build:
     model: claude-opus-5-5
+    effort: high
     maxCostUsd: 5
   fix:
     maxIterations: 10
@@ -236,19 +242,28 @@ Up to version 0.3, the config was `.github/issueorchestrator.yml`. If a repo sti
 
 The file is validated with Zod. Unknown keys and out-of-range limits are rejected with an error comment on the issue, so a typo never fails silently. Commands run without a shell, so pipes, `&&` and inline env vars don't work: list each command on its own line.
 
+### Model settings
+
+- **`effort`** sets how much work the model puts into each response. It is the main control over quality against cost, because higher effort uses more tokens.
+- **`thinking`** turns the model's reasoning on or off. Some models, such as Claude Opus 5.5 and 5.6, always think and reject `off`: lower `effort` there instead. Others reject `off` together with `xhigh` or `max`.
+- **`maxOutputTokens`** (1,000 to 128,000) limits one response. Raise it if the agent writes large files or you raise `effort`.
+- **`cache`** lets Claude reuse the prompt between the calls of a run, which makes long builds much cheaper. `5m` suits most runs. Choose `1h` only if single commands take longer than five minutes, because writing to that cache costs more.
+
+If a model doesn't accept a setting, the run stops with the provider's error in a comment. With OpenAI, `effort` and `thinking: off` become `reasoning_effort`, and `cache` has no effect because OpenAI caches prompts by itself.
+
 ### Settings per step
 
 The top-level settings apply to every step. Anything under `steps.spec`, `steps.build`, `steps.fix` or `steps.review` replaces the setting of the same name in that step only. Lists are replaced too, not merged, so repeat any shared `ignorePaths` the step still needs.
 
 | Setting                                                                                                | `spec` | `build` | `fix` | `review` |
 | ------------------------------------------------------------------------------------------------------ | ------ | ------- | ----- | -------- |
-| `model`, `ignorePaths`                                                                                 | yes    | yes     | yes   | yes      |
-| `maxIterations`, `maxTokensPerRun`, `maxCostUsd`                                                       |        | yes     | yes   | yes      |
+| `model`, `effort`, `thinking`, `maxOutputTokens`, `ignorePaths`                                        | yes    | yes     | yes   | yes      |
+| `cache`, `maxIterations`, `maxTokensPerRun`, `maxCostUsd`                                              |        | yes     | yes   | yes      |
 | `allowedCommands`, `commandTimeoutSeconds`                                                             |        | yes     | yes   |          |
 | `mcpServers`: names of the servers the step may use (default: all listed under top-level `mcpServers`) |        | yes     | yes   |          |
 | `skills`: names of the skills the step may load (default: all)                                         |        | yes     | yes   | yes      |
 
-The spec step is a single model call with no tools, so the run limits don't apply to it. The review step only reads code, so it has no commands or MCP servers. Instructions per step go under `prompts`. All steps use the same provider and API key.
+The spec step is a single model call with no tools, so the run limits and `cache` don't apply to it. The review step only reads code, so it has no commands or MCP servers. Instructions per step go under `prompts`. All steps use the same provider and API key.
 
 ## Skills
 

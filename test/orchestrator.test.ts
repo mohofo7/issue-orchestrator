@@ -127,6 +127,24 @@ describe("handleEvent", () => {
     expect(vi.mocked(llm.generate).mock.calls[0]![0].model).toBe("claude-opus-5-5");
   });
 
+  it("says when the output limit cut the spec off", async () => {
+    const cutOff = (text: string): LlmProvider => ({
+      name: "fake",
+      generate: async ({ model }) => ({
+        text,
+        toolCalls: [],
+        model,
+        stopReason: "max_tokens",
+        usage: { inputTokens: 1, outputTokens: 1 },
+      }),
+    });
+    const { github, comments } = fakeGitHub();
+    await handleEvent(runtime(cutOff("## Goal")), github, labeled());
+    await handleEvent(runtime(cutOff("")), github, labeled());
+    expect(comments[0]).toMatch(/## Goal[^]*This spec is cut off/);
+    expect(comments[1]).toMatch(/couldn't finish `spec`[^]*maxOutputTokens/);
+  });
+
   it("prefers the model set for the step", async () => {
     const { github } = fakeGitHub({ config: "model: shared\nsteps:\n  spec:\n    model: claude-haiku-5-5" });
     const llm = fakeLlm();
