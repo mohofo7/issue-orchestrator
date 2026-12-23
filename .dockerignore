@@ -1,8 +1,10 @@
 node_modules
 dist
 action-dist
+site-dist
 coverage
 .git
 .env
 *.pem
 test
+site

@@ -22,10 +22,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && pnpm run bundle:action",
     "bundle:action": "esbuild src/entry/action.ts --bundle --platform=node --target=node22 --format=esm --minify --outfile=action-dist/index.js --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
+    "build:site": "esbuild site/app.ts --bundle --minify --format=esm --target=es2022 --outdir=site-dist && cp site/index.html site/style.css site-dist/",
     "start": "node dist/entry/server.js",
     "dev": "tsx watch src/entry/server.ts",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p site",
     "test": "vitest run",
     "test:watch": "vitest",
     "format": "prettier --write ."
