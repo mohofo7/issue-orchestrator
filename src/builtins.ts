@@ -1,6 +1,7 @@
 import { builtinTools } from "./agent/tools.js";
 import { buildCommand } from "./commands/build.js";
 import { fixCommand } from "./commands/fix.js";
+import { reviewCommand } from "./commands/review.js";
 import { specCommand } from "./commands/spec.js";
 import { createAnthropicProvider } from "./llm/anthropic.js";
 import { createOpenAiProvider } from "./llm/openai.js";
@@ -21,6 +22,7 @@ export const builtinPlugin: IssueOrchestratorPlugin = {
     api.addCommand(specCommand);
     api.addCommand(buildCommand);
     api.addCommand(fixCommand);
+    api.addCommand(reviewCommand);
     for (const tool of builtinTools) api.addTool(tool);
   },
 };

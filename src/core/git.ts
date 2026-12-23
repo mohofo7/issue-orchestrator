@@ -16,6 +16,12 @@ async function git(ws: Workspace, args: string[], secret?: string): Promise<stri
 
 export const checkoutNewBranch = (ws: Workspace, branch: string) => git(ws, ["checkout", "-B", branch]);
 
+/** Checks out a pull request's code. GitHub serves this ref from the base repo, also when the branch lives in a fork. */
+export async function checkoutPullRequest(ws: Workspace, prNumber: number, token: string): Promise<void> {
+  await git(ws, [...gitAuthArgs(token), "fetch", "--depth", "1", "origin", `refs/pull/${prNumber}/head`], token);
+  await git(ws, ["checkout", "-q", "--detach", "FETCH_HEAD"]);
+}
+
 /**
  * Stages every change except files matching `isIgnored` (secrets such as .env
  * that a command may have created) and returns the staged paths.

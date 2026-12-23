@@ -1,4 +1,4 @@
-# Copy to .github/issueorchestrator.yml in your repo. Every field is optional.
+# Copy to .orchestrator/config.yml in your repo. Every field is optional.
 model: claude-sonnet-5-5
 # How hard the model works: low, medium, high, xhigh or max. The model's own default applies when not set.
 # effort: medium
@@ -8,6 +8,7 @@ cache: 5m
 triggers:
   specLabel: ai:spec
   buildLabel: ai:build
+  autoReview: false # true reviews every new pull request from a branch in this repo
 # Exact commands the agent may run. No shell: pipes, && and env vars don't work.
 allowedCommands:
   - npm test
@@ -20,7 +21,7 @@ ignorePaths:
   - "docs/**"
 prompts:
   spec: Prefer small, incremental changes.
-# Settings for one step (spec, build or fix). They replace the ones above in that step.
+# Settings for one step (spec, build, fix or review). They replace the ones above in that step.
 # steps:
 #   spec:
 #     model: claude-haiku-5-5

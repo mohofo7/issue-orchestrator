@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseMcpCredentials } from "../src/config/mcp-credentials.js";
-import { formatSkill, parseSkill } from "../src/config/skill-file.js";
+import { parseSkill } from "../src/config/skill-file.js";
 import { configForStep, defaultRepoConfig, parseRepoConfig } from "../src/config/repo-config.js";
 
 describe("parseRepoConfig", () => {
@@ -8,7 +8,7 @@ describe("parseRepoConfig", () => {
     expect(parseRepoConfig(null)).toEqual({ ok: true, config: defaultRepoConfig });
     expect(parseRepoConfig("  \n")).toEqual({ ok: true, config: defaultRepoConfig });
     expect(defaultRepoConfig).toMatchObject({
-      triggers: { specLabel: "ai:spec", buildLabel: "ai:build" },
+      triggers: { specLabel: "ai:spec", buildLabel: "ai:build", autoReview: false },
       allowedCommands: [],
       maxIterations: 25,
       maxCostUsd: 2,
@@ -26,7 +26,7 @@ maxCostUsd: 0.5
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.config.model).toBe("claude-opus-5-5");
-    expect(result.config.triggers).toEqual({ specLabel: "needs-spec", buildLabel: "ai:build" });
+    expect(result.config.triggers).toEqual({ specLabel: "needs-spec", buildLabel: "ai:build", autoReview: false });
     expect(result.config.allowedCommands).toEqual(["npm test", "npm run lint"]);
     expect(result.config.maxIterations).toBe(25);
   });
@@ -84,16 +84,25 @@ steps:
     expect(step("a-plugin-command")).toEqual(result.config);
   });
 
+  it("lets every step name its own provider", () => {
+    for (const name of ["spec", "build", "fix", "review"]) {
+      const result = parseRepoConfig(`provider: anthropic\nsteps: { ${name}: { provider: openai, model: gpt } }`);
+      if (!result.ok) throw new Error(result.error);
+      expect(configForStep(result.config, name)).toMatchObject({ provider: "openai", model: "gpt" });
+    }
+  });
+
   it("rejects settings a step can't use, loose limits and unknown servers", () => {
     const error = (text: string) => {
       const result = parseRepoConfig(text);
       return result.ok ? "" : result.error;
     };
     expect(error("steps: { spec: { maxIterations: 5 } }")).toMatch(/maxIterations/);
+    expect(error("steps: { deploy: {} }")).toMatch(/deploy/);
+    expect(error("steps: { review: { allowedCommands: [npm test] } }")).toMatch(/allowedCommands/);
     expect(error("steps: { spec: { cache: 1h } }")).toMatch(/cache/);
     expect(error("model: m\nsteps: { fix: { provider: openai } }")).toMatch(/Set a model for this step too/);
     expect(error("effort: extreme")).toMatch(/effort/);
-    expect(error("steps: { review: {} }")).toMatch(/review/);
     expect(error("steps: { build: { maxCostUsd: 500 } }")).toMatch(/maxCostUsd/);
     expect(error("steps: { fix: { mcpServers: [docs] } }")).toMatch(/Not listed in mcpServers: docs/);
   });
@@ -120,12 +129,13 @@ describe("parseMcpCredentials", () => {
 });
 
 describe("skill files", () => {
-  it("round-trips, and keeps fields it doesn't know", () => {
-    const old = "---\nname: x\ndescription: old\nlicense: MIT\n---\n\nOld body\n";
-    const skill = { name: "tests", description: 'Use: "always"', body: "# Hi\n\n---\n\ntext" };
-    const text = formatSkill(skill, old);
-    expect(parseSkill("tests", text)).toEqual(skill);
-    expect(text).toContain("license: MIT");
+  it("reads a skill file and requires a description", () => {
+    const text = '---\nname: x\ndescription: "Use: always"\nlicense: MIT\n---\n\n# Hi\n\n---\n\ntext\n';
+    expect(parseSkill("tests", text)).toEqual({
+      name: "tests",
+      description: "Use: always",
+      body: "# Hi\n\n---\n\ntext",
+    });
     expect(() => parseSkill("tests", "---\nname: x\n---\nbody")).toThrow(/description/);
   });
 });

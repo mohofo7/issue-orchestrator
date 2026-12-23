@@ -19,6 +19,5 @@
     "outDir": "dist",
     "rootDir": "."
   },
-  "include": ["src", "test", "vitest.config.ts", "eslint.config.js"],
-  "exclude": ["test/site.test.ts"]
+  "include": ["src", "test", "vitest.config.ts", "eslint.config.js"]
 }

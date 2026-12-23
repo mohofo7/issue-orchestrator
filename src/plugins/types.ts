@@ -165,7 +165,8 @@ export interface CommandContext {
 export interface Command {
   readonly name: string;
   matches(event: IssueOrchestratorEvent, config: RepoConfig): boolean;
-  run(ctx: CommandContext): Promise<void>;
+  /** May return an event to handle next, for results that GitHub sends no usable event for. */
+  run(ctx: CommandContext): Promise<IssueOrchestratorEvent | void>;
 }
 
 // ---------- Plugins ----------

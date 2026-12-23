@@ -43,7 +43,7 @@ function fakeGitHub(pr: Partial<PullRequest> = {}, config: string | null = null)
     getPermission: async () => "write",
     getRepoInfo: async () => ({ defaultBranch: "main", cloneUrl: remote }),
     listFiles: async () => [],
-    getFile: async (_r, path) => (path === ".github/issueorchestrator.yml" ? config : null),
+    getFile: async (_r, path) => (path === ".orchestrator/config.yml" ? config : null),
     findPullRequest: async () => null,
     createPullRequest: async () => ({ number: 7, url: "u" }),
     getPullRequest: async (_r, n) => ({
@@ -52,11 +52,14 @@ function fakeGitHub(pr: Partial<PullRequest> = {}, config: string | null = null)
       title: "IssueOrchestrator: Make greet polite",
       body: "Closes #4",
       headRef: "issueorchestrator/4",
+      headSha: "abc",
       baseRef: "main",
       sameRepo: true,
       state: "open",
       ...pr,
     }),
+    listChangedFiles: async () => [],
+    createReview: async () => {},
     replyToReviewComment: async (_r, _n, commentId, body) => {
       replies.push({ commentId, body });
     },

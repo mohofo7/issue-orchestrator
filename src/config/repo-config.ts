@@ -1,14 +1,18 @@
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 
-export const REPO_CONFIG_PATH = ".github/issueorchestrator.yml";
+/** Optional folder in the target repo that holds all its settings. */
+export const SETTINGS_DIR = ".orchestrator";
+export const REPO_CONFIG_PATH = `${SETTINGS_DIR}/config.yml`;
+/** Where the config was up to v0.3. Only used to tell people to move it. */
+export const OLD_REPO_CONFIG_PATH = ".github/issueorchestrator.yml";
 
 /**
  * Files the agent never reads or changes, whatever the repo config says. Its own
- * config is one of them, so a steered agent can't propose looser limits for itself.
+ * settings are among them, so a steered agent can't propose looser limits for itself.
  */
 export const ALWAYS_IGNORED = [
-  REPO_CONFIG_PATH,
+  `${SETTINGS_DIR}/**`,
   ".env",
   ".env.*",
   "**/.env",
@@ -63,15 +67,18 @@ const agentStep = z
     maxCostUsd,
     /** Names from the top-level `mcpServers`. All of them when not set. */
     mcpServers: z.array(z.string().min(1)),
-    /** Names of skills in .github/skills. All of them when not set. */
+    /** Names of skills in .orchestrator/skills. All of them when not set. */
     skills: z.array(z.string().min(1)),
   })
   .partial()
   .strict()
   .prefault({});
 
+/** The review step only reads code, so it has no commands or MCP servers to set. */
+const reviewStep = agentStep.unwrap().omit({ allowedCommands: true, commandTimeoutSeconds: true, mcpServers: true });
+
 /**
- * Per-repo settings, read from .github/issueorchestrator.yml in the target repo.
+ * Per-repo settings, read from .orchestrator/config.yml in the target repo.
  * Every field has a safe default, so a repo with no file works.
  * Unknown keys are rejected so typos don't silently do nothing.
  */
@@ -90,6 +97,8 @@ export const repoConfigSchema = z
       .object({
         specLabel: z.string().min(1).default("ai:spec"),
         buildLabel: z.string().min(1).default("ai:build"),
+        /** Review every new pull request from a branch in this repo, not only when someone comments `/review`. */
+        autoReview: z.boolean().default(false),
       })
       .strict()
       .prefault({}),
@@ -106,6 +115,7 @@ export const repoConfigSchema = z
         build: z.string().max(4000).optional(),
         /** Defaults to the build instructions. */
         fix: z.string().max(4000).optional(),
+        review: z.string().max(4000).optional(),
       })
       .strict()
       .prefault({}),
@@ -128,7 +138,10 @@ export const repoConfigSchema = z
       )
       .default({}),
     /** Settings for one step. Each one replaces the top-level setting of the same name in that step. */
-    steps: z.object({ spec: specStep, build: agentStep, fix: agentStep }).strict().prefault({}),
+    steps: z
+      .object({ spec: specStep, build: agentStep, fix: agentStep, review: reviewStep.prefault({}) })
+      .strict()
+      .prefault({}),
   })
   .strict()
   .superRefine((config, ctx) => {
@@ -154,8 +167,6 @@ export const repoConfigSchema = z
     }
   });
 
-/** What a person writes in the file: every field may be missing. */
-export type RepoConfigInput = z.input<typeof repoConfigSchema>;
 export type RepoConfig = z.infer<typeof repoConfigSchema>;
 
 /** The settings one step runs with. */
@@ -200,7 +211,7 @@ export function configForStep(config: RepoConfig, step: string): StepConfig {
 
 export type ParsedRepoConfig = { ok: true; config: RepoConfig } | { ok: false; error: string };
 
-/** Parses the YAML text of .github/issueorchestrator.yml. `null` means the file doesn't exist. */
+/** Parses the YAML text of .orchestrator/config.yml. `null` means the file doesn't exist. */
 export function parseRepoConfig(text: string | null): ParsedRepoConfig {
   if (text === null || text.trim() === "") return { ok: true, config: defaultRepoConfig };
   let raw: unknown;

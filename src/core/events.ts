@@ -43,6 +43,14 @@ export type IssueOrchestratorEvent =
       line: number | null;
       diffHunk: string;
       actor: Actor;
+    }
+  | {
+      /** A new pull request from a branch in the same repo. */
+      kind: "pull_request_opened";
+      repo: RepoRef;
+      /** The pull request number. */
+      issueNumber: number;
+      actor: Actor;
     };
 
 const user = z.object({ login: z.string(), type: z.string() });
@@ -75,6 +83,15 @@ const reviewCommentPayload = z.object({
     diff_hunk: z.string().optional(),
     user,
   }),
+  repository,
+  sender: user,
+});
+
+const branchRepo = z.object({ repo: z.object({ full_name: z.string() }).nullable() });
+
+const pullRequestPayload = z.object({
+  action: z.literal("opened"),
+  pull_request: z.object({ number: z.number(), head: branchRepo, base: branchRepo }),
   repository,
   sender: user,
 });
@@ -121,6 +138,19 @@ export function toIssueOrchestratorEvent(eventName: string, payload: unknown): I
       line: p.data.comment.line ?? null,
       diffHunk: p.data.comment.diff_hunk ?? "",
       actor: actor(p.data.comment.user),
+    };
+  }
+  if (eventName === "pull_request") {
+    const p = pullRequestPayload.safeParse(payload);
+    if (!p.success) return null;
+    const { number, head, base } = p.data.pull_request;
+    // Anyone can open a pull request from a fork, and bots can open many. Neither may start a paid run.
+    if (head.repo?.full_name !== base.repo?.full_name || p.data.sender.type === "Bot") return null;
+    return {
+      kind: "pull_request_opened",
+      repo: repoRef(p.data.repository),
+      issueNumber: number,
+      actor: actor(p.data.sender),
     };
   }
   return null;
