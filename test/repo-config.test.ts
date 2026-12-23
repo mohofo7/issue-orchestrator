@@ -113,6 +113,21 @@ steps:
   });
 });
 
+describe("mcpServers", () => {
+  it("takes a url or a command, not both or neither", () => {
+    const parse = (server: string) => parseRepoConfig(`mcpServers: { docs: { ${server}, tools: [x] } }`);
+    expect(parse("command: npx, args: [-y, docs@1]").ok).toBe(true);
+    for (const [server, message] of [
+      ["command: npx, url: 'https://a.test'", /either url or command/],
+      ["args: [x]", /either url or command/],
+      ["url: 'https://a.test', args: [x]", /args only works with command/],
+      ["command: npx -y docs", /put its arguments in args/],
+    ] as const) {
+      expect(parse(server)).toMatchObject({ ok: false, error: expect.stringMatching(message) });
+    }
+  });
+});
+
 describe("parseMcpCredentials", () => {
   it("ties each header to one address", () => {
     expect(
@@ -125,8 +140,15 @@ describe("parseMcpCredentials", () => {
     });
   });
 
+  it("ties each variable to one command line", () => {
+    expect(parseMcpCredentials("npx  -y docs@1 --mode=ro API_KEY=a=b c\nnpx -y docs@1 --mode=ro TEAM=core")).toEqual({
+      "npx -y docs@1 --mode=ro": { API_KEY: "a=b c", TEAM: "core" },
+    });
+    expect(() => parseMcpCredentials("npx docs API_KEY=")).toThrow(/Is its secret set/);
+  });
+
   it("explains bad lines without repeating them", () => {
-    for (const line of ["docs Bearer hunter2", "Authorization: hunter2"]) {
+    for (const line of ["docs Bearer hunter2", "Authorization: hunter2", "https://a.test API_KEY=hunter2"]) {
       expect(() => parseMcpCredentials(line)).toThrow(/^mcp-credentials line 1 must look like: [^]*<token>$/);
     }
     expect(() => parseMcpCredentials("https://a.test Authorization: Bearer ")).toThrow(/Is its secret set/);

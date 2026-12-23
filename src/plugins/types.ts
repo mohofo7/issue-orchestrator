@@ -156,7 +156,7 @@ export interface CommandContext {
   /** The built-in tools plus any added by plugins. Each step picks from these. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tools: AgentTool<any>[];
-  /** Auth headers for MCP servers by origin. Not set when MCP servers are off (server mode). */
+  /** Credentials for MCP servers, by address or command. Not set when MCP servers are off (server mode). */
   mcpCredentials?: McpCredentials;
   trace: Trace;
   log: Logger;

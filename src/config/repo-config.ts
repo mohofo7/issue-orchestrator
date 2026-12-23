@@ -124,7 +124,7 @@ export const repoConfigSchema = z
       })
       .strict()
       .prefault({}),
-    /** Remote MCP servers the agent may use, by name (Action mode only). */
+    /** MCP servers the agent may use, by name (Action mode only): remote ones by URL, local ones by command. */
     mcpServers: z
       .record(
         z
@@ -133,13 +133,21 @@ export const repoConfigSchema = z
           .max(32),
         z
           .object({
-            url: z.url().refine((url) => /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(url), {
-              error: "Use an https:// address.",
-            }),
+            url: z
+              .url()
+              .refine((url) => /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)[:/])/.test(url), {
+                error: "Use an https:// address.",
+              })
+              .optional(),
+            /** A program that speaks MCP over stdio. It is started on the runner, without a shell. */
+            command: z.string().regex(/^\S+$/, "Use only the program here, and put its arguments in args.").optional(),
+            args: z.array(z.string()).optional(),
             /** The only tools the agent may call. */
             tools: z.array(z.string().min(1)).min(1),
           })
-          .strict(),
+          .strict()
+          .refine((server) => !server.url !== !server.command, { error: "Set either url or command." })
+          .refine((server) => !server.url || !server.args, { error: "args only works with command.", path: ["args"] }),
       )
       .default({}),
     /** Settings for one step. Each one replaces the top-level setting of the same name in that step. */

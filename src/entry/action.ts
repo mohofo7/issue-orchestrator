@@ -68,4 +68,7 @@ async function main(): Promise<void> {
   );
 }
 
-main().catch((error: unknown) => core.setFailed(error instanceof Error ? error.message : String(error)));
+main()
+  .catch((error: unknown) => core.setFailed(error instanceof Error ? error.message : String(error)))
+  // A process left behind by an MCP server could keep the job open until its timeout.
+  .finally(() => process.exit());

@@ -42,8 +42,9 @@ inputs:
     required: false
   mcp-credentials:
     description: >-
-      Auth headers for the MCP servers in the repo config, one "<url> <Header>: <value>" per line,
-      for example "https://mcp.example.com Authorization: Bearer <secret>". A credential is only sent to its own address.
+      Credentials for the MCP servers in the repo config, one per line: "<url> <Header>: <value>" for a remote server,
+      or "<command line> <VARIABLE>=<value>" for one the Action starts, for example "npx -y docs-mcp@1.2.3 API_KEY=<secret>".
+      A credential only goes to its own address or command.
     required: false
   sandbox:
     description: Where the build agent runs.
