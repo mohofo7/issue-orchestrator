@@ -55,7 +55,7 @@ export function pickCommandEnv(names: string[], env: NodeJS.ProcessEnv): Record<
       }
       if (!/^\w+$/.test(name)) throw new Error("The command env setting takes only names, separated by commas.");
       const value = env[name];
-      if (value === undefined) throw new Error(`The command env setting lists ${name}, but it isn't set.`);
+      if (!value) throw new Error(`The command env setting lists ${name}, but it isn't set or is empty.`);
       return [name, value];
     }),
   );

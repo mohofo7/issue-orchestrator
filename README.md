@@ -24,6 +24,7 @@
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [Configuration](#configuration)
+- [The agent's environment](#the-agents-environment)
 - [Skills](#skills)
 - [MCP servers](#mcp-servers)
 - [Tracing](#tracing)
@@ -114,6 +115,7 @@ with:
   # mcp-credentials: |          # see "MCP servers" below
   #   https://mcp.example.com Authorization: Bearer ${{ secrets.MCP_TOKEN }}
   #   npx -y tickets-mcp@1.2.3 TICKETS_API_KEY=${{ secrets.TICKETS_API_KEY }}
+  # command-env: JAVA_HOME,DATABASE_URL # see "The agent's environment" below
   # tracer: langfuse
   # langfuse-public-key: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
   # langfuse-secret-key: ${{ secrets.LANGFUSE_SECRET_KEY }}
@@ -244,6 +246,44 @@ Two kinds of pull request are left out, because they would let people without wr
 
 A review is always a plain comment: it never approves, requests changes or blocks a merge.
 
+## The agent's environment
+
+The agent runs your `allowedCommands` on the machine the workflow runs on, so you choose the system and the tools in the workflow file. Anything installed before the IssueOrchestrator step is there for the agent:
+
+```yaml
+jobs:
+  issueorchestrator:
+    runs-on: ubuntu-latest # or macos-latest, or your own runner
+    # container: python:3.13 # optional: a Docker image to run in, on Linux; it needs git
+    timeout-minutes: 30
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - uses: mohofo7/issue-orchestrator@v0
+        with:
+          api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          command-env: DATABASE_URL
+        env:
+          DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+```
+
+- **Project dependencies** belong in `allowedCommands`, such as `npm ci`. The agent works in its own fresh clone, so installing them in a workflow step has no effect on it.
+- **On Windows runners**, `npm`, `pnpm` and other commands that are scripts don't start, because commands run without a shell. Programs such as `node` and `git` do. Use Linux or macOS if you can.
+
+### Environment variables
+
+Commands start with a clean environment: `PATH`, an empty `HOME`, and a few fixed variables such as `CI=true`. To let them see more, list the names in `command-env`, separated by commas. The values come from `env:`, as above, or from an earlier step: `actions/setup-java`, for example, sets `JAVA_HOME`.
+
+- **Tools that keep files in your home folder** need the variable that points there. For Rust on GitHub's Ubuntu runners, pass `RUSTUP_HOME` with the value `/home/runner/.rustup`.
+- **The agent can read these values** by running a command that prints them, and command output goes into pull requests and traces. Pass only what the commands need, and use test credentials, never production ones.
+- **IssueOrchestrator's own keys can't be passed.** Names that start with `GITHUB_`, `ACTIONS_`, `INPUT_`, `ISSUEORCHESTRATOR_` or `LANGFUSE_` are refused, and so are `ANTHROPIC_API_KEY` and `OPENAI_API_KEY`.
+
+A name that is refused, isn't set or is empty stops the run with an error in the workflow log. `config.yml` can't list variables, so a settings change can't add one.
+
+If you host IssueOrchestrator yourself, see [Add tools for the agent](#3-add-tools-for-the-agent-optional).
+
 ## Skills
 
 A skill is a set of instructions the agent loads only when the work calls for it, such as how to write a migration in your project. Add one as `.orchestrator/skills/<name>/SKILL.md` on the default branch:
@@ -346,19 +386,21 @@ Then:
 
 IssueOrchestrator is a plain Node.js server in a Docker image. It needs Node 22 and `git`, and listens on `PORT` (default 3000).
 
-| Variable                                                          | Required | Description                                                                                      |
-| ----------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------ |
-| `GITHUB_APP_ID`                                                   | yes      | The App ID                                                                                       |
-| `GITHUB_PRIVATE_KEY`                                              | yes      | The PEM text (newlines as `\n` are fine) or a path to the `.pem` file                            |
-| `GITHUB_WEBHOOK_SECRET`                                           | yes      | The webhook secret                                                                               |
-| `ISSUEORCHESTRATOR_PROVIDER`                                      | no       | `anthropic` (default) or `openai`                                                                |
-| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`                            | yes*     | Key for the provider (*not needed for local servers like Ollama)                                 |
-| `ISSUEORCHESTRATOR_BASE_URL`                                      | no       | OpenAI-compatible endpoint, e.g. `https://openrouter.ai/api/v1`; used only by the provider above |
-| `ISSUEORCHESTRATOR_MODEL`                                         | no*      | Default model (*required for `openai`)                                                           |
-| `ISSUEORCHESTRATOR_TRACER`                                        | no       | `none` (default) or `langfuse`                                                                   |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | no       | For the Langfuse tracer                                                                          |
-| `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages                                                                  |
-| `GITHUB_API_URL`                                                  | no       | For GitHub Enterprise Server, e.g. `https://github.example.com/api/v3`                           |
+| Variable                                                          | Required | Description                                                                                       |
+| ----------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `GITHUB_APP_ID`                                                   | yes      | The App ID                                                                                        |
+| `GITHUB_PRIVATE_KEY`                                              | yes      | The PEM text (newlines as `\n` are fine) or a path to the `.pem` file                             |
+| `GITHUB_WEBHOOK_SECRET`                                           | yes      | The webhook secret                                                                                |
+| `ISSUEORCHESTRATOR_PROVIDER`                                      | no       | `anthropic` (default) or `openai`                                                                 |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`                            | yes*     | Key for the provider (*not needed for local servers like Ollama)                                  |
+| `ISSUEORCHESTRATOR_BASE_URL`                                      | no       | OpenAI-compatible endpoint, e.g. `https://openrouter.ai/api/v1`; used only by the provider above  |
+| `ISSUEORCHESTRATOR_MODEL`                                         | no*      | Default model (*required for `openai`)                                                            |
+| `ISSUEORCHESTRATOR_TRACER`                                        | no       | `none` (default) or `langfuse`                                                                    |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | no       | For the Langfuse tracer                                                                           |
+| `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages                                                                   |
+| `ISSUEORCHESTRATOR_SANDBOX`                                       | no       | `local` (default), or one from a plugin                                                           |
+| `ISSUEORCHESTRATOR_COMMAND_ENV`                                   | no       | Names of variables the agent's commands may see; see [below](#3-add-tools-for-the-agent-optional) |
+| `GITHUB_API_URL`                                                  | no       | For GitHub Enterprise Server, e.g. `https://github.example.com/api/v3`                            |
 
 See [`.env.example`](.env.example) for the full list.
 
@@ -392,6 +434,19 @@ node --env-file=.env dist/entry/server.js
 ```
 
 Keep one instance running: builds run in the background after the webhook is answered, so a server that scales to zero can cut them off.
+
+### 3. Add tools for the agent (optional)
+
+The image has only Node and `git`. If your repos' `allowedCommands` need more, build your own image on top of it and run that one:
+
+```dockerfile
+FROM ghcr.io/mohofo7/issue-orchestrator:latest
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
+USER node
+```
+
+To pass [environment variables](#environment-variables) to the commands, set them on the server and list their names in `ISSUEORCHESTRATOR_COMMAND_ENV`. The same tools and variables are there for every repo that uses the server. If repos need different systems, or more isolation, use a [sandbox plugin](#plugins).
 
 ## Plugins
 
@@ -506,7 +561,7 @@ src/
 - **Branches:** only pushes to `issueorchestrator/<n>`, never the default branch, never force-pushes, and only opens draft PRs.
 - **Limits:** every run has hard limits on iterations, tokens and cost, and every command has a timeout that kills its whole process group.
 - **File access:** the agent's tools can't leave the checkout (`..`, absolute paths and symlinks out are rejected) and can't read or write `.git`, `.env*`, `*.pem`, `*.key`, the `.orchestrator` folder or your `ignorePaths`. Those files are also never committed, even if a command creates them.
-- **Secrets:** API keys and tokens never go into prompts, comments, traces or logs. Commands run with a clean environment that holds none of IssueOrchestrator's secrets. The git token is passed per command and never written into the checkout.
+- **Secrets:** API keys and tokens never go into prompts, comments, traces or logs. Commands run with a clean environment that holds none of IssueOrchestrator's secrets. Only the operator can add variables to it, in the workflow or on the server, and IssueOrchestrator's own keys are refused. The git token is passed per command and never written into the checkout.
 - **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, call the MCP tools you listed, and propose a draft PR that a human reviews. A steered review can only post a wrong comment, unless you gave it MCP tools, so don't treat a clean review as approval.
 - **Provider keys:** a repo's settings can name a provider but not an address, so a settings change can't send a key anywhere else.
 - **MCP servers:** none by default, and only the tools you list. Remote ones need HTTPS. Stdio ones run on the Action's runner with a clean environment, outside the checkout. A listed tool can receive repository content.

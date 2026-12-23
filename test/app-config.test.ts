@@ -58,6 +58,8 @@ describe("command env", () => {
 
   it("rejects a variable that isn't set, and a value in place of a name without repeating it", () => {
     expect(() => pickCommandEnv(["JAVA_HOME"], {})).toThrow(/JAVA_HOME.*isn't set/);
+    // GitHub turns a missing secret into an empty string.
+    expect(() => pickCommandEnv(["DATABASE_URL"], { DATABASE_URL: "" })).toThrow(/DATABASE_URL.*empty/);
     expect(() => pickCommandEnv(["TOKEN=hunter2"], {})).toThrow(/^(?!.*hunter2).*only names/);
   });
 });
