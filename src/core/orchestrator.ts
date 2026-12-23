@@ -63,8 +63,9 @@ export async function handleEvent(
     const model = config.model ?? runtime.defaultModel;
     const trace = await runtime.tracer.startTrace(`issueorchestrator.${command.name}`, { ...where, model });
     log.info("running command", { ...where, command: command.name, model });
+    let next: IssueOrchestratorEvent | void;
     try {
-      await command.run({
+      next = await command.run({
         event,
         config,
         github,
@@ -85,7 +86,9 @@ export async function handleEvent(
         event.issueNumber,
         formatError(`finish \`${command.name}\``, error, trace.url),
       );
+      return;
     }
+    if (next) await handleEvent(runtime, github, next);
   } catch (error) {
     log.error("event handling failed", { ...where, error: String(error) });
   }

@@ -29,7 +29,7 @@ export function createIssueOrchestratorServer(runtime: Runtime, options: ServerO
   });
 
   app.webhooks.on(
-    ["issues.labeled", "issue_comment.created", "pull_request_review_comment.created"],
+    ["issues.labeled", "issue_comment.created", "pull_request_review_comment.created", "pull_request.opened"],
     ({ octokit, name, payload }) => {
       const event = toIssueOrchestratorEvent(name, payload);
       if (!event) return;

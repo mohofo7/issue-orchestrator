@@ -52,11 +52,14 @@ function fakeGitHub(pr: Partial<PullRequest> = {}, config: string | null = null)
       title: "IssueOrchestrator: Make greet polite",
       body: "Closes #4",
       headRef: "issueorchestrator/4",
+      headSha: "abc",
       baseRef: "main",
       sameRepo: true,
       state: "open",
       ...pr,
     }),
+    listChangedFiles: async () => [],
+    createReview: async () => {},
     replyToReviewComment: async (_r, _n, commentId, body) => {
       replies.push({ commentId, body });
     },

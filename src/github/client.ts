@@ -1,3 +1,4 @@
+import type { ChangedFile } from "../core/diff.js";
 import type { RepoRef } from "../core/events.js";
 
 export interface Issue {
@@ -31,10 +32,18 @@ export interface PullRequest extends PullRequestRef {
   title: string;
   body: string;
   headRef: string;
+  headSha: string;
   baseRef: string;
   /** False when the head branch lives in a fork. */
   sameRepo: boolean;
   state: string;
+}
+
+/** An inline comment on a line of the new version of a file. */
+export interface ReviewComment {
+  path: string;
+  line: number;
+  body: string;
 }
 
 /** The small slice of the GitHub API that IssueOrchestrator uses. Easy to mock in tests. */
@@ -55,6 +64,13 @@ export interface GitHubClient {
     pr: { title: string; body: string; head: string; base: string; draft: boolean },
   ): Promise<PullRequestRef>;
   getPullRequest(repo: RepoRef, number: number): Promise<PullRequest>;
+  listChangedFiles(repo: RepoRef, prNumber: number): Promise<ChangedFile[]>;
+  /** Posts a review that only comments. It never approves or blocks the pull request. */
+  createReview(
+    repo: RepoRef,
+    prNumber: number,
+    review: { commitSha: string; body: string; comments: ReviewComment[] },
+  ): Promise<void>;
   /** Replies in the thread of an inline review comment. */
   replyToReviewComment(repo: RepoRef, prNumber: number, commentId: number, body: string): Promise<void>;
   /** Adds an 👀 reaction to show a comment was picked up. */
@@ -118,10 +134,41 @@ export function createGitHubClient(octokit: OctokitLike, getToken: () => Promise
         title: data.title,
         body: data.body ?? "",
         headRef: data.head.ref,
+        headSha: data.head.sha,
         baseRef: data.base.ref,
         sameRepo: data.head.repo?.full_name === data.base.repo.full_name,
         state: data.state,
       };
+    },
+
+    async listChangedFiles({ owner, repo }, prNumber) {
+      const files: ChangedFile[] = [];
+      for (let page = 1; page <= 30; page++) {
+        const { data } = await octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/files", {
+          owner,
+          repo,
+          pull_number: prNumber,
+          per_page: 100,
+          page,
+        });
+        for (const f of data as { filename: string; status: string; patch?: string }[]) {
+          files.push({ path: f.filename, status: f.status, patch: f.patch });
+        }
+        if (data.length < 100) break;
+      }
+      return files;
+    },
+
+    async createReview({ owner, repo }, prNumber, { commitSha, body, comments }) {
+      await octokit.request("POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews", {
+        owner,
+        repo,
+        pull_number: prNumber,
+        commit_id: commitSha,
+        event: "COMMENT",
+        body,
+        comments: comments.map((c) => ({ ...c, side: "RIGHT" })),
+      });
     },
 
     async replyToReviewComment({ owner, repo }, prNumber, commentId, body) {
