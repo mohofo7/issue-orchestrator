@@ -1,4 +1,10 @@
-import { configForStep, defaultRepoConfig, parseRepoConfig, REPO_CONFIG_PATH } from "../config/repo-config.js";
+import {
+  configForStep,
+  defaultRepoConfig,
+  OLD_REPO_CONFIG_PATH,
+  parseRepoConfig,
+  REPO_CONFIG_PATH,
+} from "../config/repo-config.js";
 import type { McpCredentials } from "../config/mcp-credentials.js";
 import type { GitHubClient } from "../github/client.js";
 import type { AgentTool } from "../agent/tools.js";
@@ -40,7 +46,9 @@ export async function handleEvent(
     // The repo config decides which labels and commands trigger what.
     // If it's invalid, match with defaults so we can tell the user about it.
     const configText = await github.getFile(event.repo, REPO_CONFIG_PATH);
-    const parsed = parseRepoConfig(configText);
+    // Ignoring a config in the old place would silently drop its limits and ignored paths.
+    const oldText = configText === null ? await github.getFile(event.repo, OLD_REPO_CONFIG_PATH) : null;
+    const parsed = parseRepoConfig(configText ?? oldText);
     const repoConfig = parsed.ok ? parsed.config : defaultRepoConfig;
     const command = runtime.commands.find((c) => c.matches(event, repoConfig));
     if (!command) return;
@@ -50,6 +58,13 @@ export async function handleEvent(
       return;
     }
 
+    if (oldText !== null) {
+      const moved = new Error(
+        `The settings file has moved. Rename \`${OLD_REPO_CONFIG_PATH}\` to \`${REPO_CONFIG_PATH}\`.`,
+      );
+      await github.createComment(event.repo, event.issueNumber, formatError(`read \`${REPO_CONFIG_PATH}\``, moved));
+      return;
+    }
     if (!parsed.ok) {
       await github.createComment(
         event.repo,

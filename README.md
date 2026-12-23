@@ -17,7 +17,6 @@
 - **Your models.** Claude (default `claude-sonnet-5-5`), OpenAI, or any OpenAI-compatible server (OpenRouter, Ollama, vLLM...).
 - **Runs where you want.** As a GitHub Action with no server, or as a GitHub App on any host (Docker, Fly.io, Railway, a VPS).
 - **Settings per step.** Use a small model for specs and a strong one for builds, each with its own effort, thinking, limits, commands, skills and MCP servers.
-- **Settings page.** Edit config, prompts, skills and MCP servers from [a page on GitHub](https://mohofo7.github.io/issue-orchestrator/). Every save is a commit in your repo.
 - **Pluggable.** Swap the model provider, sandbox, tracer, agent tools or commands with small plugins.
 
 ## Contents
@@ -28,7 +27,6 @@
 - [Configuration](#configuration)
 - [Skills](#skills)
 - [MCP servers](#mcp-servers)
-- [Settings page](#settings-page)
 - [Tracing](#tracing)
 - [Plugins](#plugins)
 - [Architecture](#architecture)
@@ -184,7 +182,15 @@ Keep one instance running: builds run in the background after the webhook is ans
 
 ## Configuration
 
-Add `.github/issueorchestrator.yml` to a target repo. Every field is optional and has a safe default:
+A repo keeps all its settings in one optional folder, `.orchestrator`. Without it, IssueOrchestrator runs on the defaults, which allow the agent no commands.
+
+```
+.orchestrator/
+  config.yml               models, triggers, limits, commands, prompts, MCP servers
+  skills/<name>/SKILL.md   instructions the agent loads when it needs them
+```
+
+Every field in `config.yml` is optional and has a safe default:
 
 ```yaml
 model: claude-sonnet-5-5 # default: the server's model
@@ -230,7 +236,9 @@ steps: # settings for one step; see below
     maxCostUsd: 0.5
 ```
 
-The file is always read from the default branch, so a pull request can't change the settings of its own run.
+The folder is always read from the default branch, so a pull request can't change the settings of its own run. The agent can't read or change it either, so it can't loosen its own limits.
+
+Up to version 0.3, the config was `.github/issueorchestrator.yml`. If a repo still has that file and no `config.yml`, IssueOrchestrator stops and asks you to move it.
 
 The file is validated with Zod. Unknown keys and out-of-range limits are rejected with an error comment on the issue, so a typo never fails silently. Commands run without a shell, so pipes, `&&` and inline env vars don't work: list each command on its own line.
 
@@ -259,7 +267,7 @@ The spec step is a single model call with no tools, so the run limits and `cache
 
 ## Skills
 
-A skill is a set of instructions the agent loads only when the work calls for it, such as how to write a migration in your project. Add one as `.github/skills/<name>/SKILL.md` on the default branch:
+A skill is a set of instructions the agent loads only when the work calls for it, such as how to write a migration in your project. Add one as `.orchestrator/skills/<name>/SKILL.md` on the default branch:
 
 ```markdown
 ---
@@ -270,7 +278,7 @@ description: When a change needs a database migration.
 Create the file with `npm run migrate:new`. Never edit a migration that is already merged.
 ```
 
-During builds, `/fix` and reviews, the agent sees each skill's name and description, and calls `load_skill` to read the rest. This is the [Agent Skills](https://agentskills.io) layout, so other coding agents can use the same files. IssueOrchestrator reads only `SKILL.md`, not other files in the folder.
+During builds, `/fix` and reviews, the agent sees each skill's name and description, and calls `load_skill` to read the rest. The file format is [Agent Skills](https://agentskills.io), so you can copy in skills written for other agents. Only `SKILL.md` is read, so put scripts or templates it needs elsewhere in the repo.
 
 ## MCP servers
 
@@ -283,23 +291,9 @@ mcp-credentials: |
   https://mcp.example.com Authorization: Bearer ${{ secrets.MCP_TOKEN }}
 ```
 
-Each credential is sent only to the address on its line. Changing `mcpServers` in the settings file can't send it anywhere else.
+Each credential is sent only to the address on its line. Changing `mcpServers` in `config.yml` can't send it anywhere else.
 
 The agent can pass anything it has read in your repo to these tools, so add only servers you trust and prefer read-only tools. Self-hosted servers don't connect to `mcpServers`, because a shared server shouldn't reach addresses that a repo picks. Use a plugin tool there.
-
-## Settings page
-
-[**mohofo7.github.io/issue-orchestrator**](https://mohofo7.github.io/issue-orchestrator/) edits everything above without touching YAML by hand. It's a static page on GitHub Pages with no server behind it.
-
-![The settings page, showing the config section for a repository](docs/dashboard.png)
-
-1. Enter your repository.
-2. Create a fine-grained token from the link on the page. Give it access to that repository only, with **Contents: read and write**, and paste it.
-3. Edit and save. Each save is one commit, either on the default branch or on a new branch with a link to open a pull request.
-
-The token is sent only to `api.github.com`. It's kept in the tab's memory and forgotten when you reload. The page can't see or set Actions secrets, so API keys and MCP credentials stay in your repo's settings. It works with github.com, not GitHub Enterprise Server.
-
-To host your own copy, fork this repo, set Settings → Pages → Source to **GitHub Actions**, and run the **Pages** workflow.
 
 ## Tracing
 
@@ -384,8 +378,7 @@ flowchart LR
   SP --> GH[(GitHub API)]
   G --> GH
   O -.-> TR[Tracer: Langfuse]
-  D[Settings page<br/>GitHub Pages] -->|commits| CF[.github settings<br/>and skills]
-  CF --> O
+  CF[.orchestrator<br/>config and skills] --> O
 ```
 
 ```
@@ -400,7 +393,6 @@ src/
   tracing/        none, langfuse
   config/         operator config (env) and repo config (Zod), skill files
   plugins/        extension interfaces and the registry
-site/             the settings page (static, no framework)
 ```
 
 ## Design decisions and tradeoffs
@@ -416,7 +408,7 @@ site/             the settings page (static, no framework)
 - **Local sandbox by default.** A temp clone on the host needs no setup and works in the Action, where the runner is already a throwaway VM. On a shared server it's weaker isolation, which is why the sandbox is a plugin point.
 - **Cost estimates are approximate.** Costs come from a small built-in price table. Unknown models (most OpenAI-compatible ones) show tokens but no cost, and the cost limit can't apply to them, though the token limit still does.
 - **No database.** All state lives on GitHub: labels, comments, branches, PRs and settings files. That keeps self-hosting to one container, and every settings change has an author, a diff and a revert button.
-- **A static settings page, not a hosted dashboard.** The page calls GitHub's API straight from the browser, so there's no server to run and nobody else holds your token. The cost is that you paste a token each time, and that settings are per repo with no shared defaults.
+- **Settings are files in the repo, not a dashboard.** There's no site to run or trust, and changes go through your normal review. The cost is editing YAML by hand, so mistakes are reported in a comment instead of being ignored.
 - **MCP credentials live in the workflow, bound to an address.** The settings file is easier to change than a workflow, so it can name a server but never decide where a secret goes. Only remote servers are supported: starting a local one would mean running a command picked by the repo's settings.
 
 ## Security
@@ -427,11 +419,10 @@ site/             the settings page (static, no framework)
 - **Reviews:** pull request code is read, never run, and the reviewing agent has no tool that writes, runs commands or reaches the network. Automatic reviews skip forks and bots, so opening a pull request from outside can't start a run.
 - **Branches:** only pushes to `issueorchestrator/<n>`, never the default branch, never force-pushes, and only opens draft PRs.
 - **Limits:** every run has hard limits on iterations, tokens and cost, and every command has a timeout that kills its whole process group.
-- **File access:** the agent's tools can't leave the checkout (`..`, absolute paths and symlinks out are rejected) and can't read or write `.git`, `.env*`, `*.pem`, `*.key`, IssueOrchestrator's own settings file or your `ignorePaths`. Those files are also never committed, even if a command creates them.
+- **File access:** the agent's tools can't leave the checkout (`..`, absolute paths and symlinks out are rejected) and can't read or write `.git`, `.env*`, `*.pem`, `*.key`, the `.orchestrator` folder or your `ignorePaths`. Those files are also never committed, even if a command creates them.
 - **Secrets:** API keys and tokens never go into prompts, comments, traces or logs. Commands run with a clean environment that holds none of IssueOrchestrator's secrets. The git token is passed per command and never written into the checkout.
 - **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, call the MCP tools you listed, and propose a draft PR that a human reviews. A steered review can only post a wrong comment, so don't treat a clean review as approval.
 - **MCP servers:** none by default, HTTPS only, and only the tools you list. A listed tool can receive repository content.
-- **Settings page:** its content security policy only allows connections to `api.github.com`. The token it asks for can't edit workflows or read secrets.
 - **Known limit:** the built-in `local` sandbox runs allowlisted commands on the host with network access. For repos where untrusted people can change the test scripts, run IssueOrchestrator in Action mode (a throwaway VM) or use a container sandbox plugin with networking off.
 
 Found a vulnerability? Please open a private security advisory on this repo rather than a public issue.
@@ -442,7 +433,6 @@ Found a vulnerability? Please open a private security advisory on this repo rath
 pnpm install
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
 pnpm format
-pnpm build:site   # the settings page, into site-dist/
 ```
 
 The tests include an integration test that runs the real Octokit and Anthropic SDKs against a fake API server, and end-to-end build and fix flows against a real local git remote. No network or API keys are needed.

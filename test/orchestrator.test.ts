@@ -8,7 +8,7 @@ import type { LlmProvider } from "../src/plugins/types.js";
 import { localSandbox } from "../src/sandbox/local.js";
 import { noopTracer } from "../src/tracing/noop.js";
 
-function fakeGitHub(opts: { permission?: Permission; config?: string | null } = {}) {
+function fakeGitHub(opts: { permission?: Permission; config?: string | null; oldConfig?: string } = {}) {
   const comments: string[] = [];
   const files: Record<string, string> = { "README.md": "# Demo", "src/login.ts": "export {}" };
   const github: GitHubClient = {
@@ -39,8 +39,11 @@ function fakeGitHub(opts: { permission?: Permission; config?: string | null } = 
     acknowledge: async () => {},
     getToken: async () => "token",
     listFiles: async () => [...Object.keys(files), ".env"],
-    getFile: async (_r, path) =>
-      path === ".github/issueorchestrator.yml" ? (opts.config ?? null) : (files[path] ?? null),
+    getFile: async (_r, path) => {
+      if (path === ".orchestrator/config.yml") return opts.config ?? null;
+      if (path === ".github/issueorchestrator.yml") return opts.oldConfig ?? null;
+      return files[path] ?? null;
+    },
   };
   return { github, comments };
 }
@@ -154,7 +157,15 @@ describe("handleEvent", () => {
     const llm = fakeLlm();
     await handleEvent(runtime(llm), github, labeled());
     expect(llm.generate).not.toHaveBeenCalled();
-    expect(comments[0]).toMatch(/couldn't read `\.github\/issueorchestrator\.yml`[\s\S]*maxIterations/);
+    expect(comments[0]).toMatch(/couldn't read `\.orchestrator\/config\.yml`[\s\S]*maxIterations/);
+  });
+
+  it("asks to move a config that is still in the old place, matching its own labels", async () => {
+    const { github, comments } = fakeGitHub({ oldConfig: "triggers: { specLabel: spec-me }" });
+    const llm = fakeLlm();
+    await handleEvent(runtime(llm), github, labeled("spec-me"));
+    expect(llm.generate).not.toHaveBeenCalled();
+    expect(comments[0]).toMatch(/Rename `\.github\/issueorchestrator\.yml` to `\.orchestrator\/config\.yml`/);
   });
 
   it("reports a model failure as a comment", async () => {

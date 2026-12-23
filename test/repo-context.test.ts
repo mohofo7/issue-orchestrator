@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { makeIgnoreMatcher, pickRelevantFiles } from "../src/core/repo-context.js";
 
 describe("makeIgnoreMatcher", () => {
-  it("always hides secrets and vendored files", () => {
+  it("always hides secrets, vendored files and its own settings", () => {
     const ignored = makeIgnoreMatcher([]);
     for (const p of [
       ".env",
@@ -11,6 +11,8 @@ describe("makeIgnoreMatcher", () => {
       "keys/server.pem",
       "node_modules/x/index.js",
       ".git/config",
+      ".orchestrator/config.yml",
+      ".orchestrator/skills/tests/SKILL.md",
     ]) {
       expect(ignored(p), p).toBe(true);
     }
