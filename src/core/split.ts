@@ -37,20 +37,20 @@ export function findSplit(comments: Comment[]): Split | null {
   return { commentId: latest.id, issues: parseIssues(latest.body) };
 }
 
+/** Hidden in a sub-issue, so later runs know which proposed issue it is. */
+export const subIssueMarker = (commentId: number, part: number) =>
+  `<!-- issueorchestrator:split ${commentId}/${part} -->`;
+
 /** Opens the proposed issues as sub-issues. Safe to repeat: each one carries a marker, so it is only created once. */
 export async function createSubIssues({ event, config, github, trace }: CommandContext, split: Split): Promise<void> {
   const { repo, issueNumber } = event;
   const { commentId, issues } = split;
-  if (issues.length === 0) {
-    throw new Error("The proposed split has no issues with a `### 1. Title` heading. Comment `/split` for a new one.");
-  }
-
   const existing = await trace.span("list_sub_issues", () => github.listSubIssues(repo, issueNumber));
   const numbers: number[] = [];
   let created = 0;
   try {
     for (const [i, { title, body }] of issues.entries()) {
-      const marker = `<!-- issueorchestrator:split ${commentId}/${i + 1} -->`;
+      const marker = subIssueMarker(commentId, i + 1);
       let issue = existing.find((e) => e.body.includes(marker));
       if (!issue) {
         const text = [body, "", "---", `Part of #${issueNumber} (${i + 1} of ${issues.length}).`, marker].join("\n");
@@ -68,7 +68,7 @@ export async function createSubIssues({ event, config, github, trace }: CommandC
     );
   }
 
-  const { specLabel, buildLabel } = config.triggers;
+  const { specLabel } = config.triggers;
   await github.createComment(
     repo,
     issueNumber,
@@ -78,9 +78,8 @@ export async function createSubIssues({ event, config, github, trace }: CommandC
       ...numbers.map((n, i) => `${i + 1}. #${n}`),
       "",
       `Start with #${numbers[0]}: add the \`${specLabel}\` label there for a spec, or comment \`/approve\` to build it right away. Start each of the others once the ones before it are merged, so it builds on their code.`,
-      ...(created
-        ? []
-        : ["", `To build this whole issue in one pull request instead, add the \`${buildLabel}\` label.`]),
+      "",
+      "To have them all done without starting each one, comment `/approve all` here. They go into one draft PR.",
     ].join("\n"),
   );
 }

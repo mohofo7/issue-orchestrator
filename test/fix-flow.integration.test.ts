@@ -72,8 +72,9 @@ function fakeGitHub(pr: Partial<PullRequest> = {}, config: string | null = null,
     acknowledge: async (_r, c) => {
       reactions.push(c.id);
     },
+    listCommitMessages: async () => null,
     listSubIssues: async () => [],
-    createSubIssue: async (_r, _n, { body }) => ({ number: 1, body }),
+    createSubIssue: async (_r, _n, { body }) => ({ number: 1, body, closed: false }),
     getToken: async () => "token",
   };
   return { github, replies, comments, reactions };

@@ -17,6 +17,8 @@ export interface SessionOptions {
   newBranch: boolean;
   task: string;
   commitTitle: string;
+  /** Last line of the commit message, for later runs to read. */
+  commitTrailer?: (run: AgentRun) => string;
 }
 
 export interface SessionResult {
@@ -102,7 +104,9 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
       checks = await trace.span("run_checks", () => runChecks(toolContext, config.allowedCommands));
       stat = await diffStat(workspace);
       await trace.span("commit_and_push", async () => {
-        await commit(workspace, `${options.commitTitle}\n\n${run.summary}`.slice(0, 4000));
+        const message = `${options.commitTitle}\n\n${run.summary}`.slice(0, 4000);
+        const trailer = options.commitTrailer?.(run);
+        await commit(workspace, trailer ? `${message}\n\n${trailer}` : message);
         await push(workspace, options.branch, token);
       });
     }

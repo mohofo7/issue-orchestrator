@@ -10,7 +10,7 @@
 **See it in action:** [issue-orchestrator-demo](https://github.com/mohofo7/issue-orchestrator-demo) is a small JS library that uses the Action. Follow [issue #6](https://github.com/mohofo7/issue-orchestrator-demo/issues/6) from spec to [draft PR #7](https://github.com/mohofo7/issue-orchestrator-demo/pull/7) and its `/fix` review thread.
 
 - **Spec first.** Add the `ai:spec` label and IssueOrchestrator comments with a goal, approach, files to change, acceptance criteria and risks. Comment `/revise` with your feedback until the spec is right.
-- **Split big issues.** Comment `/split` to get a proposal for smaller issues. `/approve` creates them as linked sub-issues.
+- **Split big issues.** Comment `/split` to get a proposal for smaller parts. `/approve all` builds them one after the other into one draft PR, or `/approve` creates them as linked sub-issues.
 - **Draft PRs, never pushes to main.** `/approve` makes it implement the spec in an isolated checkout, run your tests, and open a **draft** PR.
 - **Review loop.** Start a review comment with `/fix` and it pushes a new commit and replies in the thread. Reply `/fix` to a review finding to fix that one, or comment `/fix all`.
 - **Code review.** Comment `/review` on any pull request, or turn on `autoReview` to get a review with inline comments on every new one.
@@ -43,7 +43,8 @@
 | Add the `ai:spec` label to an issue                      | Reads the issue and the relevant files, then comments with a spec                                                                                                     |
 | Comment `/revise ...` on an issue with a spec            | Reacts 👀 and posts an updated spec that follows your feedback. `/approve` builds the latest one                                                                      |
 | Comment `/split` on an issue                             | Comments with a proposed list of smaller issues, each the size of one PR. Text after `/split` tells it how to divide the work, or what to change in the last proposal |
-| Comment `/approve` on a proposed split                   | Creates the sub-issues, in the order to do them                                                                                                                       |
+| Comment `/approve all` on a proposed split               | Builds every part in order on one branch, with a commit for each, then opens one draft PR                                                                             |
+| Comment `/approve` on a proposed split                   | Creates the parts as sub-issues instead, for you to start one by one                                                                                                  |
 | Comment `/approve` (or add `ai:build`)                   | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR         |
 | Start a review comment with `/fix ...` on a PR it opened | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                                   |
 | Reply `/fix` to a review comment on such a PR            | The same, for the problem that comment describes. You can add details after `/fix`                                                                                    |
@@ -55,11 +56,21 @@ Only people with write access to the repo can trigger it. Every comment ends wit
 
 ### Splitting a big issue
 
-`/split` only proposes, so nothing is created until someone comments `/approve`. Before that, you can edit the comment on GitHub, for example to reword an issue or remove one, or ask for changes with `/split keep the database work in one issue`. If the issue already has a spec, the split is based on it.
+`/split` only proposes, so nothing happens until you comment on the proposal. Before that, you can edit the comment on GitHub, for example to reword a part or remove one, or ask for changes with `/split keep the database work in one part`. If the issue already has a spec, the split is based on it. Then pick one of two ways:
 
-`/approve` always acts on the latest proposal: a split creates its sub-issues, and a spec gets built. To build the whole issue anyway, add the `ai:build` label. `/revise` is only for specs, so after a split it points you to `/split`. To go back to one spec, remove the `ai:spec` label and add it again.
+|              | `/approve all`                          | `/approve`                                 |
+| ------------ | --------------------------------------- | ------------------------------------------ |
+| What you do  | Nothing until the PR is ready to review | Start, review and merge each part          |
+| What you get | One draft PR, with a commit per part    | A linked sub-issue and its own PR per part |
+| Good for     | Work you want to review once            | Work you want to steer or ship in steps    |
 
-The new issues get no spec by themselves, because a spec written before the earlier issues are merged would describe code that is about to change. Work through them in order: add `ai:spec` to one, build it, merge it, then go to the next.
+You can also start with `/approve` and comment `/approve all` on the parent issue later. It skips the sub-issues that are closed by then, and its PR closes the rest.
+
+**With `/approve all`**, each part is a build of its own, with the full limits of the `build` step: at the default `maxCostUsd` of 2, a split into five parts can cost up to $10. A part that hits a limit or fails stops the run, because the next ones need it. Every finished part is already pushed, so comment `/approve all` again to continue from there. With the Action, raise `timeout-minutes` in the workflow file, for example to 120. If the job still times out, GitHub stops it without a comment, and `/approve all` continues it too.
+
+**With `/approve`**, the sub-issues get no spec by themselves, because a spec written before the earlier ones are merged would describe code that is about to change. Work through them in order: add `ai:spec` to one, build it, merge it, then go to the next.
+
+Both act on the latest proposal. If that is a spec, `/approve` builds it. To build the whole issue in a single agent run, add the `ai:build` label. `/revise` is only for specs, so after a split it points you to `/split`. To go back to one spec, remove the `ai:spec` label and add it again.
 
 ## Quick start
 
@@ -565,7 +576,7 @@ flowchart LR
   O --> C{Command}
   C -->|/revise, ai:spec| SP[Spec]
   C -->|/split| SL[Split]
-  C -->|/approve, ai:build| B[Build]
+  C -->|/approve, ai:build| B[Build<br/>one issue, or each part of a split]
   C -->|/fix| F[Fix]
   C -->|/review, new PR| R[Review]
   B --> SE[Agent session]
@@ -613,6 +624,7 @@ src/
 - **Plain push, never force.** A second `/approve` refuses if the branch exists, and `/fix` adds commits on top. Nobody's work on an IssueOrchestrator branch is ever overwritten.
 - **Spec as a checkpoint.** Building starts from the spec a human approved, so expensive agent runs only happen after a cheap review step. Only specs posted by a bot count, so a planted comment can't steer the build. `/revise` posts a new comment instead of editing the old one, so the discussion stays readable.
 - **A split is proposed in a comment, then created.** Creating issues notifies people and is tedious to undo, so a human sees the list first. The comment's visible text is the source: `/approve` reads it back, which makes it editable and needs no extra state.
+- **`/approve all` makes one PR, not a stack.** Stacked PRs would need a review and a merge each, in the right order, which is the work this mode avoids. The parts stay separate commits, and each gets a fresh agent run, so one part's long history doesn't cost tokens in the next. The commits also record the progress, so a stopped run can continue.
 - **Reviews read, they don't run.** A review gets the diff and a read-only checkout. It could catch more by running the tests, but a pull request can come from anyone, and your CI already runs them.
 - **Local sandbox by default.** A temp clone on the host needs no setup and works in the Action, where the runner is already a throwaway VM. On a shared server it's weaker isolation, so there is a Docker sandbox to turn on.
 - **The Docker sandbox isolates commands, not the whole app.** Git, the token and the file tools stay outside the container, so there's nothing in it to steal. The container is stopped whenever no command runs, so nothing in it can change files while the tools outside use them. That adds under a second to each command.

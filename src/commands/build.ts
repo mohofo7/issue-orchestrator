@@ -1,6 +1,8 @@
 import { SPEC_HEADING, SPEC_MARKER } from "../core/comments.js";
 import { NO_CHECKS_NOTE, runAgentSession, runnableCommands, STOP_NOTES } from "../core/agent-session.js";
+import { openDraftPullRequest } from "../core/draft-pull-request.js";
 import { createSubIssues, findSplit } from "../core/split.js";
+import { buildSplit } from "../core/split-build.js";
 import type { Comment } from "../github/client.js";
 import type { Command } from "../plugins/types.js";
 import { buildTaskPrompt } from "../prompts/build.js";
@@ -9,6 +11,9 @@ export const BRANCH_PREFIX = "issueorchestrator/";
 export const branchFor = (issueNumber: number) => `${BRANCH_PREFIX}${issueNumber}`;
 
 export const isApproveComment = (body: string) => body.trim().split(/\s+/)[0] === "/approve";
+
+/** `all` must be alone on its line, so "/approve all good" doesn't start a long run. */
+export const isApproveAll = (body: string) => /^\/approve\s+all\s*(\n|$)/i.test(body.trim());
 
 /** The latest spec IssueOrchestrator posted. Only bot comments count, so nobody can plant a fake spec. */
 export function findSpec(comments: Comment[]): string | null {
@@ -23,7 +28,8 @@ export function findSpec(comments: Comment[]): string | null {
 /**
  * `/approve` comment or `ai:build` label on an issue: implement the spec in a
  * sandbox, push to issueorchestrator/<n>, and open a draft PR. When the latest
- * proposal is a split, `/approve` creates its sub-issues instead.
+ * proposal is a split, `/approve` creates its sub-issues instead, and
+ * `/approve all` builds every part, one after the other, into one draft PR.
  */
 export const buildCommand: Command = {
   name: "build",
@@ -46,7 +52,14 @@ export const buildCommand: Command = {
       ]),
     );
     const split = event.kind === "issue_comment" ? findSplit(comments) : null;
-    if (split) return createSubIssues(ctx, split);
+    if (split && event.kind === "issue_comment") {
+      if (split.issues.length === 0) {
+        throw new Error("The proposed split has no `### 1. Title` headings. Comment `/split` for a new one.");
+      }
+      return isApproveAll(event.body)
+        ? buildSplit(ctx, { issue, split, branch, base: info.defaultBranch })
+        : createSubIssues(ctx, split);
+    }
 
     await github.createComment(repo, issueNumber, `🛠️ IssueOrchestrator is working on this. A draft PR will follow.`);
 
@@ -99,36 +112,13 @@ export const buildCommand: Command = {
       footer,
     ].join("\n");
 
-    const pr =
-      (await github.findPullRequest(repo, branch)) ??
-      (await trace.span("open_pull_request", () =>
-        github
-          .createPullRequest(repo, {
-            title: `IssueOrchestrator: ${issue.title}`,
-            body,
-            head: branch,
-            base: info.defaultBranch,
-            draft: true,
-          })
-          .catch((error: unknown) => {
-            throw explainPullRequestError(error, branch);
-          }),
-      ));
+    const pr = await openDraftPullRequest(
+      ctx,
+      { title: `IssueOrchestrator: ${issue.title}`, body, head: branch, base: info.defaultBranch },
+      "open a PR from it, or delete the branch and comment `/approve` again",
+    );
     await github.createComment(repo, issueNumber, `Opened draft PR #${pr.number}: ${pr.url}\n\n${footer}`);
     // GitHub starts no workflow for a PR opened with the workflow token, so announce it here, on behalf of who asked for the build.
     return { kind: "pull_request_opened", repo, issueNumber: pr.number, actor: event.actor };
   },
 };
-
-/** GitHub Actions can't open PRs until the repo allows it; say how to fix that instead of only echoing the API error. */
-export function explainPullRequestError(error: unknown, branch: string): unknown {
-  if (!(error instanceof Error) || !/not permitted to create or approve pull requests/i.test(error.message))
-    return error;
-  return new Error(
-    [
-      "GitHub Actions isn't allowed to open pull requests in this repository.",
-      'Turn on Settings → Actions → General → Workflow permissions → "Allow GitHub Actions to create and approve pull requests".',
-      `The changes are already pushed to \`${branch}\`: open a PR from it, or delete the branch and comment \`/approve\` again.`,
-    ].join(" "),
-  );
-}

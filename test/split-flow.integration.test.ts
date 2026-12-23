@@ -29,7 +29,7 @@ function setup(steps: Step[], config: string | null = null) {
     listSubIssues: async () => subIssues,
     createSubIssue: async (_r, parent, { title, body }) => {
       if (subIssues.length >= state.failAt) throw new Error("rate limited");
-      const issue = { number: 21 + subIssues.length, title, body, parent };
+      const issue = { number: 21 + subIssues.length, title, body, parent, closed: false };
       subIssues.push(issue);
       return issue;
     },
@@ -40,6 +40,7 @@ function setup(steps: Step[], config: string | null = null) {
       path === "README.md" ? "# Demo" : path === ".orchestrator/config.yml" ? config : null,
     acknowledge: async () => {},
     findPullRequest: unused,
+    listCommitMessages: unused,
     createPullRequest: unused,
     getPullRequest: unused,
     listChangedFiles: unused,
@@ -116,7 +117,7 @@ it("proposes a split first, then creates the sub-issues on /approve, once", asyn
   expect(done).toContain("1. #21\n2. #22");
   expect(llm.requests).toHaveLength(2); // creating them costs no model call
 
-  expect(await say("/approve")).toMatch(/already has its sub-issues[^]*ai:build/);
+  expect(await say("/approve")).toMatch(/already has its sub-issues[^]*approve all/);
   expect(subIssues).toHaveLength(2);
 });
 
@@ -231,7 +232,11 @@ it("links a sub-issue by its parent's id", async () => {
     },
   };
   const client = createGitHubClient(octokit, async () => "");
-  expect(await client.createSubIssue(repo, 5, { title: "t", body: "b" })).toEqual({ number: 21, body: "b" });
+  expect(await client.createSubIssue(repo, 5, { title: "t", body: "b" })).toEqual({
+    number: 21,
+    body: "b",
+    closed: false,
+  });
   expect(calls[1]).toEqual([
     "POST /repos/{owner}/{repo}/issues",
     { ...repo, title: "t", body: "b", parent_issue_id: 777 },
