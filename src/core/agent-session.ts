@@ -1,5 +1,5 @@
 import type { AgentRun } from "../agent/loop.js";
-import { formatExec, pickTools, runAllowedCommand, type ToolContext } from "../agent/tools.js";
+import { formatExec, pickTools, runRepoCommand, type ToolContext } from "../agent/tools.js";
 import type { StepConfig } from "../config/repo-config.js";
 import type { CommandContext, Workspace } from "../plugins/types.js";
 import { BUILD_SYSTEM_PROMPT } from "../prompts/build.js";
@@ -44,7 +44,7 @@ export const runnableCommands = ({ tools, allowedCommands }: StepConfig): string
 async function runChecks(toolContext: ToolContext, commands: string[]): Promise<string[]> {
   const out: string[] = [];
   for (const command of commands) {
-    const result = await runAllowedCommand(toolContext, command);
+    const result = await runRepoCommand(toolContext, command);
     out.push(`${result.exitCode === 0 && !result.timedOut ? "✅" : "❌"} \`${command}\``);
     out.push("<details><summary>Output</summary>\n\n```\n" + formatExec(command, result) + "\n```\n</details>");
   }
@@ -64,7 +64,12 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
   const tools = pickTools(ctx.tools, config.tools);
   const token = await github.getToken();
   const workspace: Workspace = await trace.span("create_workspace", () =>
-    sandbox.createWorkspace({ cloneUrl: info.cloneUrl, token, ref: options.cloneRef }),
+    sandbox.createWorkspace({
+      cloneUrl: info.cloneUrl,
+      token,
+      ref: options.cloneRef,
+      noCommands: config.setupCommands.length + config.allowedCommands.length === 0,
+    }),
   );
   try {
     if (options.newBranch) {
@@ -84,6 +89,10 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
       commandTimeoutMs: config.commandTimeoutSeconds * 1000,
       commandEnv: ctx.commandEnv,
     };
+    for (const command of config.setupCommands) {
+      const result = await trace.span("setup", () => runRepoCommand(toolContext, command, "setup"), { command });
+      if (result.exitCode !== 0) throw new Error(`A setup command failed.\n${formatExec(command, result, 800)}`);
+    }
     const run = await runStepAgent(ctx, { system: BUILD_SYSTEM_PROMPT, task: options.task, tools, toolContext });
 
     const changed = await trace.span("stage_changes", () => stageChanges(workspace, isIgnored));

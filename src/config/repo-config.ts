@@ -39,6 +39,8 @@ const cache = z.enum(["5m", "1h", "off"]);
 const ignorePaths = z.array(z.string().min(1));
 /** Shell commands the agent may run, matched exactly (for example "npm test"). */
 const allowedCommands = z.array(z.string().min(1)).max(20);
+/** Commands that prepare the checkout before the agent starts, such as "npm ci". The agent can't run them. */
+const setupCommands = z.array(z.string().min(1)).max(20);
 const commandTimeoutSeconds = z.number().int().min(10).max(1800);
 const maxIterations = z.number().int().min(1).max(100);
 const maxTokensPerRun = z.number().int().min(10_000).max(5_000_000);
@@ -58,6 +60,7 @@ const agentStep = z
     maxOutputTokens,
     cache,
     ignorePaths,
+    setupCommands,
     allowedCommands,
     commandTimeoutSeconds,
     maxIterations,
@@ -73,7 +76,7 @@ const agentStep = z
   .partial()
   .strict();
 
-const readOnlyStep = agentStep.omit({ allowedCommands: true, commandTimeoutSeconds: true });
+const readOnlyStep = agentStep.omit({ setupCommands: true, allowedCommands: true, commandTimeoutSeconds: true });
 const readOnlyTools = z.array(z.enum(READ_ONLY_TOOLS));
 
 /** No repository tools by default: the prompt already holds the likely files, so a spec stays one cheap call. */
@@ -107,6 +110,7 @@ export const repoConfigSchema = z
       })
       .strict()
       .prefault({}),
+    setupCommands: setupCommands.default([]),
     allowedCommands: allowedCommands.default([]),
     commandTimeoutSeconds: commandTimeoutSeconds.default(300),
     maxIterations: maxIterations.default(25),

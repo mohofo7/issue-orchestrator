@@ -23,7 +23,7 @@ async function writeSpec(ctx: CommandContext, task: string): Promise<AgentRun> {
     const { cloneUrl, defaultBranch } = await github.getRepoInfo(event.repo);
     const token = await github.getToken();
     workspace = await trace.span("create_workspace", () =>
-      sandbox.createWorkspace({ cloneUrl, token, ref: defaultBranch }),
+      sandbox.createWorkspace({ cloneUrl, token, ref: defaultBranch, noCommands: true }),
     );
   }
   try {

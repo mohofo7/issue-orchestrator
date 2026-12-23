@@ -25,6 +25,10 @@ export async function createRuntime(config: AppConfig, log: Logger): Promise<Run
   )({ apiKey: config.apiKey ?? config.apiKeys[config.provider], baseUrl: config.baseUrl });
   const tracerFactory = registry.get(registry.tracers, "tracer", config.tracer);
   const sandboxFactory = registry.get(registry.sandboxes, "sandbox", config.sandbox);
+  // Ignoring the image would run commands on the host for someone who expects a container.
+  if (config.sandboxImage && config.sandbox === "local") {
+    throw new Error('A sandbox image is set, but the sandbox is "local". Set the sandbox to "docker" too.');
+  }
 
   return {
     commands: registry.commands,
@@ -39,7 +43,7 @@ export async function createRuntime(config: AppConfig, log: Logger): Promise<Run
       return { llm: factory({ apiKey }), defaultModel: defaultModel(config, name) };
     },
     tracer: tracerFactory(),
-    sandbox: sandboxFactory(),
+    sandbox: sandboxFactory({ image: config.sandboxImage }),
     tools: registry.tools,
     commandEnv: pickCommandEnv(config.commandEnv, process.env),
     log,

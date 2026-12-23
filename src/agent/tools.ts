@@ -155,20 +155,26 @@ const runCommandTool: AgentTool<z.ZodObject<{ command: z.ZodString }>> = {
       const allowed = ctx.allowedCommands.length ? ctx.allowedCommands.join(", ") : "none";
       throw new ToolError(`"${command}" is not allowed. Allowed commands: ${allowed}.`);
     }
-    return formatExec(command, await runAllowedCommand(ctx, command));
+    return formatExec(command, await runRepoCommand(ctx, command));
   },
 };
 
-export function runAllowedCommand(ctx: ToolContext, command: string) {
-  return ctx.workspace.exec(command.trim().split(/\s+/), { timeoutMs: ctx.commandTimeoutMs, env: ctx.commandEnv });
+/** Runs a command from the repo's config. The caller checks that it is one. */
+export function runRepoCommand(ctx: ToolContext, command: string, repoCommand: "setup" | "agent" = "agent") {
+  return ctx.workspace.exec(command.trim().split(/\s+/), {
+    timeoutMs: ctx.commandTimeoutMs,
+    env: ctx.commandEnv,
+    repoCommand,
+  });
 }
 
 export function formatExec(
   command: string,
   result: { exitCode: number; stdout: string; stderr: string; timedOut: boolean },
+  maxOutput = MAX_COMMAND_OUTPUT,
 ): string {
   const output = `${result.stdout}${result.stderr ? `\n${result.stderr}` : ""}`.trim();
-  const tail = output.length > MAX_COMMAND_OUTPUT ? `…${output.slice(-MAX_COMMAND_OUTPUT)}` : output;
+  const tail = output.length > maxOutput ? `…${output.slice(-maxOutput)}` : output;
   const status = result.timedOut ? "timed out" : `exit code ${result.exitCode}`;
   return `$ ${command}\n(${status})\n${tail}`;
 }

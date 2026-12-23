@@ -32,6 +32,18 @@ describe("appConfigFromEnv", () => {
   });
 });
 
+describe("sandbox", () => {
+  it("offers Docker, and refuses an image that the local sandbox would ignore", async () => {
+    const env = { ANTHROPIC_API_KEY: "sk", ISSUEORCHESTRATOR_SANDBOX_IMAGE: "python:3.13" };
+    const { sandbox } = await createRuntime(
+      appConfigFromEnv({ ...env, ISSUEORCHESTRATOR_SANDBOX: "docker" }),
+      silentLogger,
+    );
+    expect(sandbox.name).toBe("docker");
+    await expect(createRuntime(appConfigFromEnv(env), silentLogger)).rejects.toThrow(/sandbox is "local"/);
+  });
+});
+
 describe("command env", () => {
   it("takes only the variables the operator names", async () => {
     vi.stubEnv("DATABASE_URL", "postgres://localhost/test");

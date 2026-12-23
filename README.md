@@ -116,6 +116,8 @@ with:
   #   https://mcp.example.com Authorization: Bearer ${{ secrets.MCP_TOKEN }}
   #   npx -y tickets-mcp@1.2.3 TICKETS_API_KEY=${{ secrets.TICKETS_API_KEY }}
   # command-env: JAVA_HOME,DATABASE_URL # see "The agent's environment" below
+  # sandbox: docker             # see "Docker sandbox" below
+  # sandbox-image: python:3.13
   # tracer: langfuse
   # langfuse-public-key: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
   # langfuse-secret-key: ${{ secrets.LANGFUSE_SECRET_KEY }}
@@ -150,8 +152,9 @@ triggers:
   specLabel: ai:spec
   buildLabel: ai:build
   autoReview: false # true reviews every new pull request
-allowedCommands: # exact commands the agent may run; none by default
+setupCommands: # run before the agent starts; the agent can't run them
   - npm ci
+allowedCommands: # exact commands the agent may run; none by default
   - npm test
   - npm run lint
 commandTimeoutSeconds: 300
@@ -210,7 +213,7 @@ The top-level settings apply to every step. Anything under `steps.spec`, `steps.
 | --------------------------------------------------------------------------- | ------ | ------- | ----- | --------- |
 | `provider`, `model`, `effort`, `thinking`, `maxOutputTokens`, `ignorePaths` | yes    | yes     | yes   | yes       |
 | `cache`, `maxIterations`, `maxTokensPerRun`, `maxCostUsd`                   | yes    | yes     | yes   | yes       |
-| `allowedCommands`, `commandTimeoutSeconds`                                  |        | yes     | yes   |           |
+| `setupCommands`, `allowedCommands`, `commandTimeoutSeconds`                 |        | yes     | yes   |           |
 | `skills`: names of the skills the step may load                             | all    | all     | all   | all       |
 | `mcpServers`: names of servers from the top-level `mcpServers`              | all    | all     | all   | none      |
 | `tools`: names of the tools the step may use                                | none   | all     | all   | read-only |
@@ -269,7 +272,7 @@ jobs:
           DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
 ```
 
-- **Project dependencies** belong in `allowedCommands`, such as `npm ci`. The agent works in its own fresh clone, so installing them in a workflow step has no effect on it.
+- **Project dependencies** belong in `setupCommands`, such as `npm ci`. They run in order in the agent's fresh clone before it starts, and if one fails the run stops with its output in a comment. Installing them in a workflow step has no effect on the clone. Changes they make to files in the repo are committed, so prefer `npm ci` to `npm install`.
 - **On Windows runners**, `npm`, `pnpm` and other commands that are scripts don't start, because commands run without a shell. Programs such as `node` and `git` do. Use Linux or macOS if you can.
 
 ### Environment variables
@@ -283,6 +286,28 @@ Commands start with a clean environment: `PATH`, an empty `HOME`, and a few fixe
 A name that is refused, isn't set or is empty stops the run with an error in the workflow log. `config.yml` can't list variables, so a settings change can't add one.
 
 If you host IssueOrchestrator yourself, see [Add tools for the agent](#3-add-tools-for-the-agent-optional).
+
+### Docker sandbox
+
+By default, commands run directly on the runner or server, with its network. With the Docker sandbox, each run gets its own container instead, and the network is cut before the agent starts. Code that the agent writes, or a malicious test, then can't send your code anywhere or reach the machine.
+
+```yaml
+- uses: mohofo7/issue-orchestrator@v0
+  with:
+    api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+    sandbox: docker
+    sandbox-image: python:3.13 # default: node:22
+```
+
+- **Install dependencies in `setupCommands`.** Only those have network access. They run before the agent starts, so nothing it writes in that run can use it. `npm ci` in `allowedCommands` fails, because the network is off by then.
+- **The image brings the tools.** Tools you install in workflow steps aren't in the container, so choose an image that has them, or build your own. It needs `tail`, which almost every image has.
+- **What setup installs stays for the whole run**, also outside the repo folder. Programs left running don't: everything stops when its command ends.
+- **Commands run without root**, as the same user as IssueOrchestrator, with `HOME` set to `/tmp`. `pip install` works, `apt-get install` doesn't.
+- **`.git` is read-only**, so a command can't add a Git hook that later runs outside the container. Setup commands that install hooks, such as Husky's, may fail: turn them off there.
+- **Services on the machine**, such as a test database, can't be reached. Use the default sandbox if your tests need one.
+- **It needs Linux and Docker**, which `ubuntu-latest` has. Use `sandbox-image` instead of the job's `container:`, because the two don't work together. Rootless Docker isn't supported.
+
+It covers the commands in `config.yml`. IssueOrchestrator itself, its file tools and stdio MCP servers still run on the machine. To use it on your own server, see [Turn on the Docker sandbox](#4-turn-on-the-docker-sandbox-optional).
 
 ## Skills
 
@@ -398,7 +423,8 @@ IssueOrchestrator is a plain Node.js server in a Docker image. It needs Node 22 
 | `ISSUEORCHESTRATOR_TRACER`                                        | no       | `none` (default) or `langfuse`                                                                    |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | no       | For the Langfuse tracer                                                                           |
 | `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages                                                                   |
-| `ISSUEORCHESTRATOR_SANDBOX`                                       | no       | `local` (default), or one from a plugin                                                           |
+| `ISSUEORCHESTRATOR_SANDBOX`                                       | no       | `local` (default), [`docker`](#docker-sandbox), or one from a plugin                              |
+| `ISSUEORCHESTRATOR_SANDBOX_IMAGE`                                 | no       | Image for the `docker` sandbox (default `node:22`)                                                |
 | `ISSUEORCHESTRATOR_COMMAND_ENV`                                   | no       | Names of variables the agent's commands may see; see [below](#3-add-tools-for-the-agent-optional) |
 | `GITHUB_API_URL`                                                  | no       | For GitHub Enterprise Server, e.g. `https://github.example.com/api/v3`                            |
 
@@ -446,19 +472,40 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -
 USER node
 ```
 
-To pass [environment variables](#environment-variables) to the commands, set them on the server and list their names in `ISSUEORCHESTRATOR_COMMAND_ENV`. The same tools and variables are there for every repo that uses the server. If repos need different systems, or more isolation, use a [sandbox plugin](#plugins).
+To pass [environment variables](#environment-variables) to the commands, set them on the server and list their names in `ISSUEORCHESTRATOR_COMMAND_ENV`. The same tools and variables are there for every repo that uses the server. If repos need different systems, use a [sandbox plugin](#plugins).
+
+### 4. Turn on the Docker sandbox (optional)
+
+The [Docker sandbox](#docker-sandbox) keeps the commands of different repos away from each other and from your server. It works on any Linux server where you control Docker, but not on Fly.io or Railway. If you run from source, set `ISSUEORCHESTRATOR_SANDBOX=docker` and make sure the server's user can run `docker`.
+
+If you run the Docker image, IssueOrchestrator starts the containers next to its own. It needs the host's Docker socket, and a folder that has the same path on both sides:
+
+```bash
+sudo install -d -o 1000 /var/lib/issueorchestrator
+docker run -d -p 3000:3000 --env-file .env --restart unless-stopped \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -v /var/lib/issueorchestrator:/var/lib/issueorchestrator \
+  -e TMPDIR=/var/lib/issueorchestrator \
+  -e ISSUEORCHESTRATOR_SANDBOX=docker \
+  ghcr.io/mohofo7/issue-orchestrator:latest
+```
+
+Anyone who controls the Docker socket controls the host, so IssueOrchestrator itself becomes more sensitive. The agent's containers never get the socket.
+
+Every repo uses the image in `ISSUEORCHESTRATOR_SANDBOX_IMAGE`. Docker doesn't update an image it already has, so run `docker pull` when you want a newer one.
 
 ## Plugins
 
 Every moving part is a small interface in [`src/plugins/types.ts`](src/plugins/types.ts):
 
-| Extension point | Built in                                                                       | Examples of plugins                            |
-| --------------- | ------------------------------------------------------------------------------ | ---------------------------------------------- |
-| LLM provider    | `anthropic`, `openai` (+ compatible)                                           | Bedrock, Vertex, a local model server          |
-| Sandbox         | `local` (temp dir on the host)                                                 | Docker with `--network none`, E2B, Firecracker |
-| Tracer          | `none`, `langfuse`                                                             | OpenTelemetry, Datadog                         |
-| Agent tool      | `read_file`, `write_file`, `list_files`, `search`, `run_command`, `load_skill` | Code search, docs lookup                       |
-| Command         | `spec`, `build`, `fix`, `review`                                               | `/explain`, `/test`, triage on new issues      |
+| Extension point | Built in                                                                       | Examples of plugins                       |
+| --------------- | ------------------------------------------------------------------------------ | ----------------------------------------- |
+| LLM provider    | `anthropic`, `openai` (+ compatible)                                           | Bedrock, Vertex, a local model server     |
+| Sandbox         | `local` (temp dir on the host), `docker`                                       | E2B, Firecracker                          |
+| Tracer          | `none`, `langfuse`                                                             | OpenTelemetry, Datadog                    |
+| Agent tool      | `read_file`, `write_file`, `list_files`, `search`, `run_command`, `load_skill` | Code search, docs lookup                  |
+| Command         | `spec`, `build`, `fix`, `review`                                               | `/explain`, `/test`, triage on new issues |
 
 A plugin is an npm package with a default export:
 
@@ -530,7 +577,7 @@ src/
   commands/       spec, build, fix, review
   agent/          the agent loop, its tools, skills and MCP
   llm/            anthropic, openai, pricing
-  sandbox/        local sandbox and process runner
+  sandbox/        local and Docker sandboxes, process runner
   tracing/        none, langfuse
   config/         operator config (env) and repo config (Zod), skill files
   plugins/        extension interfaces and the registry
@@ -546,7 +593,8 @@ src/
 - **Plain push, never force.** A second `/approve` refuses if the branch exists, and `/fix` adds commits on top. Nobody's work on an IssueOrchestrator branch is ever overwritten.
 - **Spec as a checkpoint.** Building starts from the spec a human approved, so expensive agent runs only happen after a cheap review step. Only specs posted by a bot count, so a planted comment can't steer the build.
 - **Reviews read, they don't run.** A review gets the diff and a read-only checkout. It could catch more by running the tests, but a pull request can come from anyone, and your CI already runs them.
-- **Local sandbox by default.** A temp clone on the host needs no setup and works in the Action, where the runner is already a throwaway VM. On a shared server it's weaker isolation, which is why the sandbox is a plugin point.
+- **Local sandbox by default.** A temp clone on the host needs no setup and works in the Action, where the runner is already a throwaway VM. On a shared server it's weaker isolation, so there is a Docker sandbox to turn on.
+- **The Docker sandbox isolates commands, not the whole app.** Git, the token and the file tools stay outside the container, so there's nothing in it to steal. The container is stopped whenever no command runs, so nothing in it can change files while the tools outside use them. That adds under a second to each command.
 - **Cost estimates are approximate.** Costs come from a small built-in price table. Unknown models (most OpenAI-compatible ones) show tokens but no cost, and the cost limit can't apply to them, though the token limit still does.
 - **No database.** All state lives on GitHub: labels, comments, branches, PRs and settings files. That keeps self-hosting to one container, and every settings change has an author, a diff and a revert button.
 - **Settings are files in the repo, not a dashboard.** There's no site to run or trust, and changes go through your normal review. The cost is editing YAML by hand, so mistakes are reported in a comment instead of being ignored.
@@ -565,7 +613,7 @@ src/
 - **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, call the MCP tools you listed, and propose a draft PR that a human reviews. A steered review can only post a wrong comment, unless you gave it MCP tools, so don't treat a clean review as approval.
 - **Provider keys:** a repo's settings can name a provider but not an address, so a settings change can't send a key anywhere else.
 - **MCP servers:** none by default, and only the tools you list. Remote ones need HTTPS. Stdio ones run on the Action's runner with a clean environment, outside the checkout. A listed tool can receive repository content.
-- **Known limit:** the built-in `local` sandbox runs allowlisted commands on the host with network access. For repos where untrusted people can change the test scripts, run IssueOrchestrator in Action mode (a throwaway VM) or use a container sandbox plugin with networking off.
+- **Known limit:** the built-in `local` sandbox runs allowlisted commands on the host with network access. For repos where untrusted people can change the test scripts, turn on the [Docker sandbox](#docker-sandbox). It has limits too: setup commands have network access, `/fix` runs them on the pull request's code, and containers share the host's kernel.
 
 Found a vulnerability? Please open a private security advisory on this repo rather than a public issue.
 
@@ -577,7 +625,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 pnpm format
 ```
 
-The tests include an integration test that runs the real Octokit and Anthropic SDKs against a fake API server, and end-to-end build and fix flows against a real local git remote. No network or API keys are needed.
+The tests include an integration test that runs the real Octokit and Anthropic SDKs against a fake API server, and end-to-end build and fix flows against a real local git remote. No API keys are needed. The Docker sandbox's tests download a small image, and are skipped if Docker isn't running.
 
 Releases are cut from the Actions tab (**Release** workflow, enter a version). It publishes the bundled Action under `vX.Y.Z` and `vX`, and the Docker image to `ghcr.io/mohofo7/issue-orchestrator`.
 

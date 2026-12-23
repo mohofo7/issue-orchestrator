@@ -44,6 +44,7 @@ async function main(): Promise<void> {
     model: input("model"),
     tracer: input("tracer"),
     sandbox: input("sandbox"),
+    sandboxImage: input("sandbox-image"),
     plugins: splitList(input("plugins")),
     commandEnv: splitList(input("command-env")),
   });
