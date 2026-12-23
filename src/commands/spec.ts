@@ -1,48 +1,10 @@
-import type { AgentRun } from "../agent/loop.js";
-import { pickTools } from "../agent/tools.js";
 import { formatFooter, SPEC_HEADING, SPEC_MARKER } from "../core/comments.js";
-import { gatherRepoContext, makeIgnoreMatcher } from "../core/repo-context.js";
-import { runStepAgent } from "../core/step-agent.js";
+import { runReadOnlyAgent } from "../core/read-only-agent.js";
+import { gatherRepoContext } from "../core/repo-context.js";
+import { findSplit } from "../core/split.js";
 import { buildSpecPrompt, SPEC_SYSTEM_PROMPT } from "../prompts/spec.js";
-import type { Command, CommandContext, Workspace } from "../plugins/types.js";
+import type { Command } from "../plugins/types.js";
 import { findSpec } from "./build.js";
-
-/** Stands in for the checkout when no tool reads the repository. Skills and MCP tools don't use it. */
-const NO_CHECKOUT: Workspace = {
-  get dir(): string {
-    throw new Error("This run has no checkout.");
-  },
-  exec: () => Promise.reject(new Error("This run has no checkout.")),
-  dispose: async () => undefined,
-};
-
-async function writeSpec(ctx: CommandContext, task: string): Promise<AgentRun> {
-  const { event, config, github, sandbox, trace } = ctx;
-  const tools = pickTools(ctx.tools, config.tools ?? []);
-  let workspace = NO_CHECKOUT;
-  if (tools.length) {
-    const { cloneUrl, defaultBranch } = await github.getRepoInfo(event.repo);
-    const token = await github.getToken();
-    workspace = await trace.span("create_workspace", () =>
-      sandbox.createWorkspace({ cloneUrl, token, ref: defaultBranch }),
-    );
-  }
-  try {
-    return await runStepAgent(ctx, {
-      system: SPEC_SYSTEM_PROMPT,
-      task,
-      tools,
-      toolContext: {
-        workspace,
-        isIgnored: makeIgnoreMatcher(config.ignorePaths),
-        allowedCommands: [],
-        commandTimeoutMs: 0,
-      },
-    });
-  } finally {
-    await workspace.dispose();
-  }
-}
 
 /** The text after `/revise`, or null when the comment doesn't start with `/revise`. */
 export function parseReviseRequest(body: string): string | null {
@@ -68,7 +30,14 @@ export const specCommand: Command = {
     let revision: { spec: string; feedback: string } | undefined;
     if (event.kind === "issue_comment") {
       const feedback = parseReviseRequest(event.body);
-      const spec = findSpec(await github.listComments(event.repo, event.issueNumber));
+      const comments = await github.listComments(event.repo, event.issueNumber);
+      if (findSplit(comments)) {
+        // Revising an older spec here would make `/approve` build it instead of creating the split.
+        const answer = `The latest proposal here is a split. To change it, comment \`/split\` with your feedback. To plan this as one pull request, add the \`${config.triggers.specLabel}\` label again.`;
+        await github.createComment(event.repo, event.issueNumber, answer);
+        return;
+      }
+      const spec = findSpec(comments);
       if (!spec || !feedback) {
         const answer = spec
           ? "Tell me what to change, like `/revise keep the old function name`."
@@ -90,7 +59,10 @@ export const specCommand: Command = {
       ),
     );
 
-    const run = await writeSpec(ctx, buildSpecPrompt(issue, context, config.prompts.spec, revision));
+    const run = await runReadOnlyAgent(ctx, {
+      system: SPEC_SYSTEM_PROMPT,
+      task: buildSpecPrompt(issue, context, config.prompts.spec, revision),
+    });
     const cutOff = run.stoppedBy === "max_output";
     if (cutOff && !run.summary) {
       throw new Error("The model used all of `maxOutputTokens` before it wrote the spec. Raise it, or lower `effort`.");

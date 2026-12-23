@@ -1,5 +1,6 @@
 import { SPEC_HEADING, SPEC_MARKER } from "../core/comments.js";
 import { NO_CHECKS_NOTE, runAgentSession, runnableCommands, STOP_NOTES } from "../core/agent-session.js";
+import { createSubIssues, findSplit } from "../core/split.js";
 import type { Comment } from "../github/client.js";
 import type { Command } from "../plugins/types.js";
 import { buildTaskPrompt } from "../prompts/build.js";
@@ -21,7 +22,8 @@ export function findSpec(comments: Comment[]): string | null {
 
 /**
  * `/approve` comment or `ai:build` label on an issue: implement the spec in a
- * sandbox, push to issueorchestrator/<n>, and open a draft PR.
+ * sandbox, push to issueorchestrator/<n>, and open a draft PR. When the latest
+ * proposal is a split, `/approve` creates its sub-issues instead.
  */
 export const buildCommand: Command = {
   name: "build",
@@ -43,6 +45,9 @@ export const buildCommand: Command = {
         github.getRepoInfo(repo),
       ]),
     );
+    const split = event.kind === "issue_comment" ? findSplit(comments) : null;
+    if (split) return createSubIssues(ctx, split);
+
     await github.createComment(repo, issueNumber, `🛠️ IssueOrchestrator is working on this. A draft PR will follow.`);
 
     const result = await runAgentSession(ctx, {

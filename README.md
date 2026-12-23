@@ -10,6 +10,7 @@
 **See it in action:** [issue-orchestrator-demo](https://github.com/mohofo7/issue-orchestrator-demo) is a small JS library that uses the Action. Follow [issue #6](https://github.com/mohofo7/issue-orchestrator-demo/issues/6) from spec to [draft PR #7](https://github.com/mohofo7/issue-orchestrator-demo/pull/7) and its `/fix` review thread.
 
 - **Spec first.** Add the `ai:spec` label and IssueOrchestrator comments with a goal, approach, files to change, acceptance criteria and risks. Comment `/revise` with your feedback until the spec is right.
+- **Split big issues.** Comment `/split` to get a proposal for smaller issues. `/approve` creates them as linked sub-issues.
 - **Draft PRs, never pushes to main.** `/approve` makes it implement the spec in an isolated checkout, run your tests, and open a **draft** PR.
 - **Review loop.** Start a review comment with `/fix` and it pushes a new commit and replies in the thread. Reply `/fix` to a review finding to fix that one, or comment `/fix all`.
 - **Code review.** Comment `/review` on any pull request, or turn on `autoReview` to get a review with inline comments on every new one.
@@ -37,18 +38,28 @@
 
 ## How it works
 
-| You do                                                   | IssueOrchestrator does                                                                                                                                        |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add the `ai:spec` label to an issue                      | Reads the issue and the relevant files, then comments with a spec                                                                                             |
-| Comment `/revise ...` on an issue with a spec            | Reacts 👀 and posts an updated spec that follows your feedback. `/approve` builds the latest one                                                              |
-| Comment `/approve` (or add `ai:build`)                   | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR |
-| Start a review comment with `/fix ...` on a PR it opened | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                           |
-| Reply `/fix` to a review comment on such a PR            | The same, for the problem that comment describes. You can add details after `/fix`                                                                            |
-| Comment `/fix all` on such a PR                          | Fixes every finding from its own reviews whose thread isn't resolved, in one commit, and says what it did about each                                          |
-| Comment `/review` on any open PR                         | Reads the change and the code around it, then posts a review with inline comments. Text after `/review` tells it what to focus on                             |
-| Open a PR, with [`autoReview`](#automatic-reviews) on    | The same review, without asking                                                                                                                               |
+| You do                                                   | IssueOrchestrator does                                                                                                                                                |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add the `ai:spec` label to an issue                      | Reads the issue and the relevant files, then comments with a spec                                                                                                     |
+| Comment `/revise ...` on an issue with a spec            | Reacts 👀 and posts an updated spec that follows your feedback. `/approve` builds the latest one                                                                      |
+| Comment `/split` on an issue                             | Comments with a proposed list of smaller issues, each the size of one PR. Text after `/split` tells it how to divide the work, or what to change in the last proposal |
+| Comment `/approve` on a proposed split                   | Creates the sub-issues, in the order to do them                                                                                                                       |
+| Comment `/approve` (or add `ai:build`)                   | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR         |
+| Start a review comment with `/fix ...` on a PR it opened | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                                   |
+| Reply `/fix` to a review comment on such a PR            | The same, for the problem that comment describes. You can add details after `/fix`                                                                                    |
+| Comment `/fix all` on such a PR                          | Fixes every finding from its own reviews whose thread isn't resolved, in one commit, and says what it did about each                                                  |
+| Comment `/review` on any open PR                         | Reads the change and the code around it, then posts a review with inline comments. Text after `/review` tells it what to focus on                                     |
+| Open a PR, with [`autoReview`](#automatic-reviews) on    | The same review, without asking                                                                                                                                       |
 
 Only people with write access to the repo can trigger it. Every comment ends with the model, tokens, cost, duration and a trace link.
+
+### Splitting a big issue
+
+`/split` only proposes, so nothing is created until someone comments `/approve`. Before that, you can edit the comment on GitHub, for example to reword an issue or remove one, or ask for changes with `/split keep the database work in one issue`. If the issue already has a spec, the split is based on it.
+
+`/approve` always acts on the latest proposal: a split creates its sub-issues, and a spec gets built. To build the whole issue anyway, add the `ai:build` label. `/revise` is only for specs, so after a split it points you to `/split`. To go back to one spec, remove the `ai:spec` label and add it again.
+
+The new issues get no spec by themselves, because a spec written before the earlier issues are merged would describe code that is about to change. Work through them in order: add `ai:spec` to one, build it, merge it, then go to the next.
 
 ## Quick start
 
@@ -165,6 +176,7 @@ ignorePaths: # never read or committed, on top of .env*, *.pem, .git
   - "secrets/**"
 prompts:
   spec: Prefer small, incremental changes.
+  split: Keep database changes in their own issue.
   build: Use the existing test helpers in test/utils.
   fix: Change only what the reviewer asked for. # default: the build instructions
   review: Check that new endpoints have an auth test.
@@ -207,21 +219,21 @@ If a model doesn't accept a setting, the run stops with the provider's error in 
 
 ### Settings per step
 
-The top-level settings apply to every step. Anything under `steps.spec`, `steps.build`, `steps.fix` or `steps.review` replaces the setting of the same name in that step only. Lists are replaced too, not merged, so repeat any shared `ignorePaths` the step still needs.
+The top-level settings apply to every step. Anything under `steps.spec`, `steps.split`, `steps.build`, `steps.fix` or `steps.review` replaces the setting of the same name in that step only. Lists are replaced too, not merged, so repeat any shared `ignorePaths` the step still needs.
 
-| Setting                                                                     | `spec` | `build` | `fix` | `review`  |
-| --------------------------------------------------------------------------- | ------ | ------- | ----- | --------- |
-| `provider`, `model`, `effort`, `thinking`, `maxOutputTokens`, `ignorePaths` | yes    | yes     | yes   | yes       |
-| `cache`, `maxIterations`, `maxTokensPerRun`, `maxCostUsd`                   | yes    | yes     | yes   | yes       |
-| `allowedCommands`, `commandTimeoutSeconds`                                  |        | yes     | yes   |           |
-| `skills`: names of the skills the step may load                             | all    | all     | all   | all       |
-| `mcpServers`: names of servers from the top-level `mcpServers`              | all    | all     | all   | none      |
-| `tools`: names of the tools the step may use                                | none   | all     | all   | read-only |
+| Setting                                                                     | `spec` | `split` | `build` | `fix` | `review`  |
+| --------------------------------------------------------------------------- | ------ | ------- | ------- | ----- | --------- |
+| `provider`, `model`, `effort`, `thinking`, `maxOutputTokens`, `ignorePaths` | yes    | yes     | yes     | yes   | yes       |
+| `cache`, `maxIterations`, `maxTokensPerRun`, `maxCostUsd`                   | yes    | yes     | yes     | yes   | yes       |
+| `allowedCommands`, `commandTimeoutSeconds`                                  |        |         | yes     | yes   |           |
+| `skills`: names of the skills the step may load                             | all    | all     | all     | all   | all       |
+| `mcpServers`: names of servers from the top-level `mcpServers`              | all    | all     | all     | all   | none      |
+| `tools`: names of the tools the step may use                                | none   | none    | all     | all   | read-only |
 
 The last three rows show what a step gets when you don't set them. Use `[]` for none. Instructions per step go under `prompts`.
 
-- **`tools`** picks from `read_file`, `list_files`, `search`, `write_file`, `run_command` and any plugin tools. It can only narrow a step: spec and review accept just the first three, which are read-only. Skills and MCP tools have their own settings, and a review can always add comments.
-- **Spec** gets the files that look relevant in its prompt, so by default it needs no tools and is a single model call. List tools to let it explore the repo, which gives it more to work with but costs more. Skills and MCP servers can also add calls.
+- **`tools`** picks from `read_file`, `list_files`, `search`, `write_file`, `run_command` and any plugin tools. It can only narrow a step: spec, split and review accept just the first three, which are read-only. Skills and MCP tools have their own settings, and a review can always add comments.
+- **Spec and split** get the files that look relevant in their prompt, so by default they need no tools to read the repo. A spec is a single model call, and a split is usually two. List tools to let them explore the repo, which gives them more to work with but costs more. Skills and MCP servers can also add calls.
 - **Review** uses MCP servers only if you list them under `steps.review`, because it reads pull requests from anyone and those tools can send data out.
 - **Build and fix** need `write_file` to change anything. Without `run_command`, your `allowedCommands` still run once as checks after the agent finishes.
 
@@ -306,7 +318,7 @@ In every step, the agent sees each skill's name and description, and calls `load
 
 ## MCP servers
 
-In Action mode, the agent can call tools on [MCP](https://modelcontextprotocol.io) servers while it writes specs, builds and fixes, and in reviews if you [turn them on there](#settings-per-step). List each server under `mcpServers` with the exact tools the agent may call:
+In Action mode, the agent can call tools on [MCP](https://modelcontextprotocol.io) servers while it writes specs, splits issues, builds and fixes, and in reviews if you [turn them on there](#settings-per-step). List each server under `mcpServers` with the exact tools the agent may call:
 
 ```yaml
 mcpServers:
@@ -375,7 +387,7 @@ Open this link, replace the webhook URL with your server's address, and create t
 | Permission    | Access         | Why                                                    |
 | ------------- | -------------- | ------------------------------------------------------ |
 | Contents      | Read and write | Clone the repo and push `issueorchestrator/*` branches |
-| Issues        | Read and write | Read issues, post specs and replies                    |
+| Issues        | Read and write | Read issues, post specs and replies, create sub-issues |
 | Pull requests | Read and write | Open draft PRs, post reviews, reply to review comments |
 | Metadata      | Read           | Required by GitHub                                     |
 
@@ -463,7 +475,7 @@ Every moving part is a small interface in [`src/plugins/types.ts`](src/plugins/t
 | Sandbox         | `local` (temp dir on the host)                                                 | Docker with `--network none`, E2B, Firecracker |
 | Tracer          | `none`, `langfuse`                                                             | OpenTelemetry, Datadog                         |
 | Agent tool      | `read_file`, `write_file`, `list_files`, `search`, `run_command`, `load_skill` | Code search, docs lookup                       |
-| Command         | `spec`, `build`, `fix`, `review`                                               | `/explain`, `/test`, triage on new issues      |
+| Command         | `spec`, `split`, `build`, `fix`, `review`                                      | `/explain`, `/test`, triage on new issues      |
 
 A plugin is an npm package with a default export:
 
@@ -505,11 +517,13 @@ flowchart LR
   E --> O[Orchestrator<br/>repo config, write-access check,<br/>trace, error comments]
   O --> C{Command}
   C -->|/revise, ai:spec| SP[Spec]
+  C -->|/split| SL[Split]
   C -->|/approve, ai:build| B[Build]
   C -->|/fix| F[Fix]
   C -->|/review, new PR| R[Review]
   B --> SE[Agent session]
   SP --> L
+  SL --> L
   F --> SE
   SE --> SB[Sandbox workspace]
   R --> SB
@@ -522,6 +536,7 @@ flowchart LR
   T -->|Action mode| MCP[MCP servers]
   SE --> G[Stage, check, commit, push]
   SP --> GH[(GitHub API)]
+  SL --> GH
   G --> GH
   O -.-> TR[Tracer: Langfuse]
   CF[.orchestrator<br/>config and skills] --> O
@@ -532,7 +547,7 @@ src/
   entry/          server.ts (any host), action.ts (GitHub Action)
   server.ts       HTTP server + webhook routing
   core/           events, orchestrator, agent session, git, repo context, comments
-  commands/       spec, build, fix, review
+  commands/       spec, split, build, fix, review
   agent/          the agent loop, its tools, skills and MCP
   llm/            anthropic, openai, pricing
   sandbox/        local sandbox and process runner
@@ -550,6 +565,7 @@ src/
 - **Exact-match command allowlist with no shell.** Less flexible than shell scripts, but there's nothing to inject into. If a repo needs a pipeline, it can add a script to `package.json` and allow that.
 - **Plain push, never force.** A second `/approve` refuses if the branch exists, and `/fix` adds commits on top. Nobody's work on an IssueOrchestrator branch is ever overwritten.
 - **Spec as a checkpoint.** Building starts from the spec a human approved, so expensive agent runs only happen after a cheap review step. Only specs posted by a bot count, so a planted comment can't steer the build. `/revise` posts a new comment instead of editing the old one, so the discussion stays readable.
+- **A split is proposed in a comment, then created.** Creating issues notifies people and is tedious to undo, so a human sees the list first. The comment's visible text is the source: `/approve` reads it back, which makes it editable and needs no extra state.
 - **Reviews read, they don't run.** A review gets the diff and a read-only checkout. It could catch more by running the tests, but a pull request can come from anyone, and your CI already runs them.
 - **Local sandbox by default.** A temp clone on the host needs no setup and works in the Action, where the runner is already a throwaway VM. On a shared server it's weaker isolation, which is why the sandbox is a plugin point.
 - **Cost estimates are approximate.** Costs come from a small built-in price table. Unknown models (most OpenAI-compatible ones) show tokens but no cost, and the cost limit can't apply to them, though the token limit still does.

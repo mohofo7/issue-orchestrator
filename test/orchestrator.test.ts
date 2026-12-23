@@ -43,6 +43,8 @@ function fakeGitHub(
     getReviewComment: async () => ({ isBot: true, path: "", line: null, diffHunk: "", body: "" }),
     listOpenReviewComments: async () => [],
     acknowledge: async () => {},
+    listSubIssues: async () => [],
+    createSubIssue: async (_r, _n, { body }) => ({ number: 1, body }),
     getToken: async () => "token",
     listFiles: async () => [...Object.keys(files), ".env"],
     getFile: async (_r, path) => {

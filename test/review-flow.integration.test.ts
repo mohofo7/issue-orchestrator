@@ -83,6 +83,8 @@ function fakeGitHub(opts: { config?: string; permission?: Permission; state?: st
     acknowledge: async (_r, c) => {
       reactions.push(c.id);
     },
+    listSubIssues: async () => [],
+    createSubIssue: async (_r, _n, { body }) => ({ number: 1, body }),
     getToken: async () => "token",
   };
   return { github, comments, reviews, reactions };
