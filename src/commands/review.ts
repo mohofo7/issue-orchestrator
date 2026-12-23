@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { AgentRun } from "../agent/loop.js";
 import { type AgentTool, pickTools, ToolError } from "../agent/tools.js";
 import { READ_ONLY_TOOLS } from "../config/repo-config.js";
-import { formatFooter } from "../core/comments.js";
+import { FINDING_MARKER, formatFooter } from "../core/comments.js";
 import { type ChangedFile, numberPatch } from "../core/diff.js";
 import type { IssueOrchestratorEvent } from "../core/events.js";
 import { checkoutPullRequest } from "../core/git.js";
@@ -10,6 +10,7 @@ import { makeIgnoreMatcher } from "../core/repo-context.js";
 import { runStepAgent } from "../core/step-agent.js";
 import type { ReviewComment } from "../github/client.js";
 import type { Command } from "../plugins/types.js";
+import { BRANCH_PREFIX } from "./build.js";
 import { REVIEW_SYSTEM_PROMPT, reviewTaskPrompt } from "../prompts/review.js";
 
 const MAX_DIFF_CHARS = 200_000;
@@ -57,7 +58,7 @@ function addCommentTool(
       if (!lines.get(path)?.has(line)) {
         throw new ToolError(`Line ${line} of "${path}" is not in the diff. Pick a numbered line, or use the summary.`);
       }
-      comments.push({ path, line, body });
+      comments.push({ path, line, body: `${body}\n\n${FINDING_MARKER}` });
       return "Comment added.";
     },
   };
@@ -131,6 +132,10 @@ export const reviewCommand: Command = {
         "",
         STOP_NOTES[run.stoppedBy],
         run.summary || "(no summary)",
+        // `/fix` only works on our own pull requests.
+        ...(comments.length && pr.sameRepo && pr.headRef.startsWith(BRANCH_PREFIX)
+          ? ["", "Reply `/fix` to a comment to fix it, or comment `/fix all`."]
+          : []),
         "",
         footer,
       ].join("\n");

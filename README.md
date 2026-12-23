@@ -9,10 +9,10 @@
 
 **See it in action:** [issue-orchestrator-demo](https://github.com/mohofo7/issue-orchestrator-demo) is a small JS library that uses the Action. Follow [issue #6](https://github.com/mohofo7/issue-orchestrator-demo/issues/6) from spec to [draft PR #7](https://github.com/mohofo7/issue-orchestrator-demo/pull/7) and its `/fix` review thread.
 
-- **Spec first.** Add the `ai:spec` label and IssueOrchestrator comments with a goal, approach, files to change, acceptance criteria and risks.
+- **Spec first.** Add the `ai:spec` label and IssueOrchestrator comments with a goal, approach, files to change, acceptance criteria and risks. Comment `/revise` with your feedback until the spec is right.
 - **Split big issues.** Comment `/split` to get a proposal for smaller issues. `/approve` creates them as linked sub-issues.
 - **Draft PRs, never pushes to main.** `/approve` makes it implement the spec in an isolated checkout, run your tests, and open a **draft** PR.
-- **Review loop.** Start a review comment with `/fix` and it pushes a new commit and replies in the thread.
+- **Review loop.** Start a review comment with `/fix` and it pushes a new commit and replies in the thread. Reply `/fix` to a review finding to fix that one, or comment `/fix all`.
 - **Code review.** Comment `/review` on any pull request, or turn on `autoReview` to get a review with inline comments on every new one.
 - **Observable.** Each run is a [Langfuse](https://langfuse.com) trace: every step, tool call and model call, with tokens, cost, latency and errors.
 - **Your models.** Claude (default `claude-sonnet-5-5`), OpenAI, or any OpenAI-compatible server (OpenRouter, Ollama, vLLM...). Each step can use a different one.
@@ -38,15 +38,18 @@
 
 ## How it works
 
-| You do                                                | IssueOrchestrator does                                                                                                                                                |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add the `ai:spec` label to an issue                   | Reads the issue and the relevant files, then comments with a spec                                                                                                     |
-| Comment `/split` on an issue                          | Comments with a proposed list of smaller issues, each the size of one PR. Text after `/split` tells it how to divide the work, or what to change in the last proposal |
-| Comment `/approve` on a proposed split                | Creates the sub-issues, in the order to do them                                                                                                                       |
-| Comment `/approve` (or add `ai:build`)                | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR         |
-| Start a PR review comment with `/fix ...`             | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                                   |
-| Comment `/review` on any open PR                      | Reads the change and the code around it, then posts a review with inline comments. Text after `/review` tells it what to focus on                                     |
-| Open a PR, with [`autoReview`](#automatic-reviews) on | The same review, without asking                                                                                                                                       |
+| You do                                                   | IssueOrchestrator does                                                                                                                                                |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add the `ai:spec` label to an issue                      | Reads the issue and the relevant files, then comments with a spec                                                                                                     |
+| Comment `/revise ...` on an issue with a spec            | Reacts 👀 and posts an updated spec that follows your feedback. `/approve` builds the latest one                                                                      |
+| Comment `/split` on an issue                             | Comments with a proposed list of smaller issues, each the size of one PR. Text after `/split` tells it how to divide the work, or what to change in the last proposal |
+| Comment `/approve` on a proposed split                   | Creates the sub-issues, in the order to do them                                                                                                                       |
+| Comment `/approve` (or add `ai:build`)                   | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR         |
+| Start a review comment with `/fix ...` on a PR it opened | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                                   |
+| Reply `/fix` to a review comment on such a PR            | The same, for the problem that comment describes. You can add details after `/fix`                                                                                    |
+| Comment `/fix all` on such a PR                          | Fixes every finding from its own reviews whose thread isn't resolved, in one commit, and says what it did about each                                                  |
+| Comment `/review` on any open PR                         | Reads the change and the code around it, then posts a review with inline comments. Text after `/review` tells it what to focus on                                     |
+| Open a PR, with [`autoReview`](#automatic-reviews) on    | The same review, without asking                                                                                                                                       |
 
 Only people with write access to the repo can trigger it. Every comment ends with the model, tokens, cost, duration and a trace link.
 
@@ -54,7 +57,7 @@ Only people with write access to the repo can trigger it. Every comment ends wit
 
 `/split` only proposes, so nothing is created until someone comments `/approve`. Before that, you can edit the comment on GitHub, for example to reword an issue or remove one, or ask for changes with `/split keep the database work in one issue`. If the issue already has a spec, the split is based on it.
 
-`/approve` always acts on the latest proposal: a split creates its sub-issues, and a spec gets built. To build the whole issue anyway, add the `ai:build` label.
+`/approve` always acts on the latest proposal: a split creates its sub-issues, and a spec gets built. To build the whole issue anyway, add the `ai:build` label. `/revise` is only for specs, so after a split it points you to `/split`. To go back to one spec, remove the `ai:spec` label and add it again.
 
 The new issues get no spec by themselves, because a spec written before the earlier issues are merged would describe code that is about to change. Work through them in order: add `ai:spec` to one, build it, merge it, then go to the next.
 
@@ -253,6 +256,8 @@ pull_request:
 ```
 
 Comment `/review` to get another review after new commits.
+
+On a pull request that IssueOrchestrator opened, `/fix all` works through the inline findings. Resolve the thread of any finding you don't want fixed first. IssueOrchestrator never resolves threads itself, so you can check each fix. Problems that a review mentions only in its summary aren't included: ask for those with `/fix ...`.
 
 Two kinds of pull request are left out, because they would let people without write access spend your model budget: those from forks, and those opened by bots such as Dependabot. Comment `/review` on them instead. Draft PRs that IssueOrchestrator opens are reviewed.
 
@@ -511,7 +516,7 @@ flowchart LR
   A --> E
   E --> O[Orchestrator<br/>repo config, write-access check,<br/>trace, error comments]
   O --> C{Command}
-  C -->|ai:spec| SP[Spec]
+  C -->|/revise, ai:spec| SP[Spec]
   C -->|/split| SL[Split]
   C -->|/approve, ai:build| B[Build]
   C -->|/fix| F[Fix]
@@ -559,7 +564,7 @@ src/
 - **Full-file writes, not diffs.** `write_file` takes the whole new content. It costs more tokens than patch-style edits, but models rarely get it wrong and there's no patch format to fail on.
 - **Exact-match command allowlist with no shell.** Less flexible than shell scripts, but there's nothing to inject into. If a repo needs a pipeline, it can add a script to `package.json` and allow that.
 - **Plain push, never force.** A second `/approve` refuses if the branch exists, and `/fix` adds commits on top. Nobody's work on an IssueOrchestrator branch is ever overwritten.
-- **Spec as a checkpoint.** Building starts from the spec a human approved, so expensive agent runs only happen after a cheap review step. Only specs posted by a bot count, so a planted comment can't steer the build.
+- **Spec as a checkpoint.** Building starts from the spec a human approved, so expensive agent runs only happen after a cheap review step. Only specs posted by a bot count, so a planted comment can't steer the build. `/revise` posts a new comment instead of editing the old one, so the discussion stays readable.
 - **A split is proposed in a comment, then created.** Creating issues notifies people and is tedious to undo, so a human sees the list first. The comment's visible text is the source: `/approve` reads it back, which makes it editable and needs no extra state.
 - **Reviews read, they don't run.** A review gets the diff and a read-only checkout. It could catch more by running the tests, but a pull request can come from anyone, and your CI already runs them.
 - **Local sandbox by default.** A temp clone on the host needs no setup and works in the Action, where the runner is already a throwaway VM. On a shared server it's weaker isolation, which is why the sandbox is a plugin point.

@@ -45,6 +45,8 @@ function setup(steps: Step[], config: string | null = null) {
     listChangedFiles: unused,
     createReview: unused,
     replyToReviewComment: unused,
+    getReviewComment: unused,
+    listOpenReviewComments: unused,
     getToken: async () => "token",
   };
   const llm = scriptedLlm(steps);
@@ -167,6 +169,26 @@ it("builds the spec when it is newer than the split, and splits with the spec in
   await say("/approve");
   expect(comments.some((c) => c.body.includes("is working on this"))).toBe(true);
   expect(subIssues).toEqual([]);
+});
+
+it("works together with /revise on one issue", async () => {
+  const { comments, subIssues, llm, say } = setup([
+    { text: "## Goal\nAccounts with email" },
+    propose(signUp, logIn),
+    { text: "ok" },
+  ]);
+  comments.push({ id: 1, author: "bot", isBot: true, body: "<!-- issueorchestrator:spec -->\n## Goal\nAccounts" });
+  expect(await say("/revise use email")).toContain("Accounts with email");
+  await say("/split");
+  expect(llm.requests[1]!.messages[0]).toMatchObject({
+    content: expect.stringContaining("<spec>\n## Goal\nAccounts with email\n</spec>"),
+  });
+
+  // Changing the older spec now would turn `/approve` into a build of the whole issue.
+  expect(await say("/revise use phone numbers")).toMatch(/latest proposal here is a split[^]*`\/split`/);
+  expect(llm.requests).toHaveLength(3);
+  await say("/approve");
+  expect(subIssues).toHaveLength(2);
 });
 
 it("doesn't create anything from a split that a person posted", async () => {
