@@ -1,22 +1,18 @@
 import { z } from "zod";
-import { type AgentRun, runAgent } from "../agent/loop.js";
-import { skillTools } from "../agent/skills.js";
-import { type AgentTool, ToolError } from "../agent/tools.js";
-import { modelSettings } from "../config/repo-config.js";
+import type { AgentRun } from "../agent/loop.js";
+import { type AgentTool, pickTools, ToolError } from "../agent/tools.js";
+import { READ_ONLY_TOOLS } from "../config/repo-config.js";
 import { formatFooter } from "../core/comments.js";
 import { type ChangedFile, numberPatch } from "../core/diff.js";
 import type { IssueOrchestratorEvent } from "../core/events.js";
 import { checkoutPullRequest } from "../core/git.js";
 import { makeIgnoreMatcher } from "../core/repo-context.js";
-import { loadSkills } from "../core/skills.js";
+import { runStepAgent } from "../core/step-agent.js";
 import type { ReviewComment } from "../github/client.js";
 import type { Command } from "../plugins/types.js";
 import { REVIEW_SYSTEM_PROMPT, reviewTaskPrompt } from "../prompts/review.js";
 
 const MAX_DIFF_CHARS = 200_000;
-
-/** The only tools a review gets. Pull request code is never run, because anyone may have written it. */
-const READ_ONLY_TOOLS = ["read_file", "list_files", "search"];
 
 const STOP_NOTES: Record<AgentRun["stoppedBy"], string> = {
   done: "",
@@ -80,7 +76,7 @@ export const reviewCommand: Command = {
   },
 
   async run(ctx) {
-    const { event, config, github, llm, model, sandbox, tools, trace } = ctx;
+    const { event, config, github, model, sandbox, trace } = ctx;
     const { repo, issueNumber: prNumber } = event;
     const started = Date.now();
 
@@ -103,7 +99,6 @@ export const reviewCommand: Command = {
     }
     const diff = describeDiff(files);
     const info = await github.getRepoInfo(repo);
-    const skills = await trace.span("load_skills", () => loadSkills(github, repo, info.defaultBranch, config.skills));
     const token = await github.getToken();
     const workspace = await trace.span("create_workspace", () =>
       sandbox.createWorkspace({ cloneUrl: info.cloneUrl, token, ref: pr.baseRef }),
@@ -111,10 +106,7 @@ export const reviewCommand: Command = {
     try {
       await trace.span("checkout_pull_request", () => checkoutPullRequest(workspace, prNumber, token));
       const comments: ReviewComment[] = [];
-      const run = await runAgent({
-        llm,
-        model,
-        settings: { ...modelSettings(config), cache: config.cache },
+      const run = await runStepAgent(ctx, {
         system: REVIEW_SYSTEM_PROMPT,
         task: reviewTaskPrompt({
           pr,
@@ -122,18 +114,9 @@ export const reviewCommand: Command = {
           request: event.kind === "issue_comment" ? (parseReviewRequest(event.body) ?? "") : "",
           extraInstructions: config.prompts.review,
         }),
-        tools: [
-          ...tools.filter((t) => READ_ONLY_TOOLS.includes(t.name)),
-          ...skillTools(skills),
-          addCommentTool(diff.lines, comments),
-        ],
+        // Pull request code is never run, because anyone may have written it.
+        tools: [...pickTools(ctx.tools, config.tools ?? [...READ_ONLY_TOOLS]), addCommentTool(diff.lines, comments)],
         toolContext: { workspace, isIgnored, allowedCommands: [], commandTimeoutMs: 0 },
-        limits: {
-          maxIterations: config.maxIterations,
-          maxTokens: config.maxTokensPerRun,
-          maxCostUsd: config.maxCostUsd,
-        },
-        trace,
       });
 
       const footer = formatFooter({

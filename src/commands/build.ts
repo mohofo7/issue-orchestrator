@@ -1,5 +1,5 @@
 import { SPEC_MARKER } from "../core/comments.js";
-import { NO_CHECKS_NOTE, runAgentSession, STOP_NOTES } from "../core/agent-session.js";
+import { NO_CHECKS_NOTE, runAgentSession, runnableCommands, STOP_NOTES } from "../core/agent-session.js";
 import type { Comment } from "../github/client.js";
 import type { Command } from "../plugins/types.js";
 import { buildTaskPrompt } from "../prompts/build.js";
@@ -49,7 +49,7 @@ export const buildCommand: Command = {
       task: buildTaskPrompt({
         issue,
         spec: findSpec(comments),
-        allowedCommands: config.allowedCommands,
+        allowedCommands: runnableCommands(config),
         extraInstructions: config.prompts.build,
       }),
       commitTitle: `IssueOrchestrator: ${issue.title} (#${issueNumber})`,

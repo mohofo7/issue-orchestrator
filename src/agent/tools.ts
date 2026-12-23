@@ -174,6 +174,18 @@ export function formatExec(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const builtinTools: AgentTool<any>[] = [readFileTool, writeFileTool, listFilesTool, searchTool, runCommandTool];
 
+/** The tools a step may use. `names` can only narrow what `available` holds. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function pickTools(available: AgentTool<any>[], names?: string[]): AgentTool<any>[] {
+  if (!names) return available;
+  const missing = names.filter((name) => !available.some((t) => t.name === name));
+  if (missing.length) {
+    const known = available.map((t) => t.name).join(", ");
+    throw new Error(`The config lists tools that don't exist: ${missing.join(", ")}. Available: ${known}.`);
+  }
+  return available.filter((t) => names.includes(t.name));
+}
+
 export function toToolSpec(tool: AgentTool): ToolSpec {
   const inputSchema = { ...(tool.inputSchema ?? z.toJSONSchema(tool.schema)) } as Record<string, unknown>;
   delete inputSchema.$schema; // providers want a plain object schema
