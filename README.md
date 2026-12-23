@@ -7,7 +7,7 @@
 
 ![IssueOrchestrator demo: a labeled issue gets a spec, /approve opens a draft PR, and a /fix review comment updates the branch](docs/demo.gif)
 
-**See it in action:** [issue-orchestrator-demo](https://github.com/mohofo7/issue-orchestrator-demo) is a small JS library run by IssueOrchestrator in Action mode. Follow [issue #6](https://github.com/mohofo7/issue-orchestrator-demo/issues/6) from spec to [draft PR #7](https://github.com/mohofo7/issue-orchestrator-demo/pull/7) and its `/fix` review thread.
+**See it in action:** [issue-orchestrator-demo](https://github.com/mohofo7/issue-orchestrator-demo) is a small JS library that uses the Action. Follow [issue #6](https://github.com/mohofo7/issue-orchestrator-demo/issues/6) from spec to [draft PR #7](https://github.com/mohofo7/issue-orchestrator-demo/pull/7) and its `/fix` review thread.
 
 - **Spec first.** Add the `ai:spec` label and IssueOrchestrator comments with a goal, approach, files to change, acceptance criteria and risks.
 - **Draft PRs, never pushes to main.** `/approve` makes it implement the spec in an isolated checkout, run your tests, and open a **draft** PR.
@@ -15,19 +15,19 @@
 - **Code review.** Comment `/review` on any pull request, or turn on `autoReview` to get a review with inline comments on every new one.
 - **Observable.** Each run is a [Langfuse](https://langfuse.com) trace: every step, tool call and model call, with tokens, cost, latency and errors.
 - **Your models.** Claude (default `claude-sonnet-5-5`), OpenAI, or any OpenAI-compatible server (OpenRouter, Ollama, vLLM...). Each step can use a different one.
-- **Runs where you want.** As a GitHub Action with no server, or as a GitHub App on any host (Docker, Fly.io, Railway, a VPS).
+- **No server needed.** It runs as a GitHub Action in your repo. If you prefer, you can [host it yourself](#self-hosting-optional).
 - **Settings per step.** Use a small model for specs and a strong one for builds, each with its own effort, thinking, limits, instructions, skills, MCP servers and tools.
 - **Pluggable.** Swap the model provider, sandbox, tracer, agent tools or commands with small plugins.
 
 ## Contents
 
 - [How it works](#how-it-works)
-- [Quick start: GitHub Action](#quick-start-github-action)
-- [Self-hosting: GitHub App](#self-hosting-github-app)
+- [Quick start](#quick-start)
 - [Configuration](#configuration)
 - [Skills](#skills)
 - [MCP servers](#mcp-servers)
 - [Tracing](#tracing)
+- [Self-hosting (optional)](#self-hosting-optional)
 - [Plugins](#plugins)
 - [Architecture](#architecture)
 - [Design decisions and tradeoffs](#design-decisions-and-tradeoffs)
@@ -36,151 +36,94 @@
 
 ## How it works
 
-| You do                                    | IssueOrchestrator does                                                                                                                                        |
-| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add the `ai:spec` label to an issue       | Reads the issue and the relevant files, then comments with a spec                                                                                             |
-| Comment `/approve` (or add `ai:build`)    | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR |
-| Start a PR review comment with `/fix ...` | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                           |
-| Comment `/review` on any open PR          | Reads the change and the code around it, then posts a review with inline comments. Text after `/review` tells it what to focus on                             |
-| Open a PR, with `autoReview` on           | The same review, without asking                                                                                                                               |
+| You do                                                | IssueOrchestrator does                                                                                                                                        |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add the `ai:spec` label to an issue                   | Reads the issue and the relevant files, then comments with a spec                                                                                             |
+| Comment `/approve` (or add `ai:build`)                | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR |
+| Start a PR review comment with `/fix ...`             | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                           |
+| Comment `/review` on any open PR                      | Reads the change and the code around it, then posts a review with inline comments. Text after `/review` tells it what to focus on                             |
+| Open a PR, with [`autoReview`](#automatic-reviews) on | The same review, without asking                                                                                                                               |
 
 Only people with write access to the repo can trigger it. Every comment ends with the model, tokens, cost, duration and a trace link.
 
-### Automatic reviews
+## Quick start
 
-Set `autoReview: true` under `triggers` in the [configuration](#configuration) to review every new pull request once, when it opens, drafts included. In Action mode, also add the `pull_request` trigger to the workflow, as shown below. Comment `/review` to get another review after new commits.
+IssueOrchestrator is a GitHub Action: GitHub runs it on its own machines, so you have no server to set up. Do these steps in each repo where you want it. It uses that repo's Actions minutes and your own model API key. The rest of this README calls this Action mode.
 
-Two kinds of pull request are left out, because they would let people without write access spend your model budget: those from forks, and those opened by bots such as Dependabot. Comment `/review` on them instead. Draft PRs that IssueOrchestrator opens are reviewed.
+1. **Add your API key.** Save it as a repository secret named `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions). To use OpenAI or another provider, see [Workflow options](#workflow-options).
+2. **Let Actions open pull requests.** Go to Settings → Actions → General → Workflow permissions and tick **Allow GitHub Actions to create and approve pull requests**. Without it, builds push their branch but can't open the draft PR.
+3. **Add the workflow file.** Save this as `.github/workflows/issueorchestrator.yml` on your default branch:
 
-A review is always a plain comment: it never approves, requests changes or blocks a merge.
+   ```yaml
+   name: IssueOrchestrator
+   on: # when GitHub runs it
+     issues:
+       types: [labeled]
+     issue_comment:
+       types: [created]
+     pull_request_review_comment:
+       types: [created]
+   permissions: # what it may change
+     contents: write
+     issues: write
+     pull-requests: write
+   concurrency:
+     group: issueorchestrator-${{ github.event.issue.number || github.event.pull_request.number }}
+   jobs:
+     issueorchestrator:
+       runs-on: ubuntu-latest
+       timeout-minutes: 30
+       steps:
+         - uses: actions/setup-node@v5 # gives the agent Node for running your tests
+           with:
+             node-version: 22
+         - uses: mohofo7/issue-orchestrator@v0
+           with:
+             api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+   ```
 
-## Quick start: GitHub Action
+4. **Try it.** Create the labels `ai:spec` and `ai:build`, then add `ai:spec` to an issue. The spec arrives as a comment.
+5. **Let it run your tests (optional).** The agent can't run any commands until you allow them. Save this as `.orchestrator/config.yml` on your default branch, with your own commands:
 
-No server needed. IssueOrchestrator runs on your repo's own Actions runners.
+   ```yaml
+   allowedCommands:
+     - npm ci
+     - npm test
+   ```
 
-1. Add your model API key as a repository secret, for example `ANTHROPIC_API_KEY` (Settings → Secrets and variables → Actions).
-2. Let Actions open pull requests: Settings → Actions → General → Workflow permissions → tick **Allow GitHub Actions to create and approve pull requests**. Without it, builds push their branch but can't open the draft PR.
-3. Add `.github/workflows/issueorchestrator.yml`:
+The [Marketplace page](https://github.com/marketplace/actions/issueorchestrator) is only a place to find the Action. There is nothing to install there: the `uses:` line in the workflow file is what brings it into your repo.
+
+### The two files
+
+| File                                      | Needed | What it does                                                                                                                                          |
+| ----------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.github/workflows/issueorchestrator.yml` | Yes    | Turns IssueOrchestrator on. It tells GitHub when to run it, what it may change and which API key to use.                                              |
+| `.orchestrator/config.yml`                | No     | Changes how it behaves: models, limits, allowed commands, instructions and more. Without it, the defaults apply. See [Configuration](#configuration). |
+
+### Workflow options
+
+Most settings belong in `config.yml`. API keys, server addresses, tracing and the default provider and model go in the workflow file, under `with:`:
 
 ```yaml
-name: IssueOrchestrator
-on:
-  issues:
-    types: [labeled]
-  issue_comment:
-    types: [created]
-  pull_request_review_comment:
-    types: [created]
-  # pull_request:       # only for automatic reviews
-  #   types: [opened]
-permissions:
-  contents: write
-  issues: write
-  pull-requests: write
-concurrency:
-  group: issueorchestrator-${{ github.event.issue.number || github.event.pull_request.number }}
-jobs:
-  issueorchestrator:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/setup-node@v5 # gives the agent Node for running your tests
-        with:
-          node-version: 22
-      - uses: mohofo7/issue-orchestrator@v0
-        with:
-          api-key: ${{ secrets.ANTHROPIC_API_KEY }}
-          # openai-api-key: ${{ secrets.OPENAI_API_KEY }} # to use both providers; see "Settings per step"
-          # provider: openai            # or any OpenAI-compatible server:
-          # base-url: https://openrouter.ai/api/v1
-          # model: some/model
-          # mcp-credentials: |          # see "MCP servers" below
-          #   https://mcp.example.com Authorization: Bearer ${{ secrets.MCP_TOKEN }}
-          #   npx -y tickets-mcp@1.2.3 TICKETS_API_KEY=${{ secrets.TICKETS_API_KEY }}
-          # tracer: langfuse
-          # langfuse-public-key: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
-          # langfuse-secret-key: ${{ secrets.LANGFUSE_SECRET_KEY }}
+with:
+  api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+  # openai-api-key: ${{ secrets.OPENAI_API_KEY }} # to use both providers; see "Settings per step"
+  # provider: openai            # or any OpenAI-compatible server:
+  # base-url: https://openrouter.ai/api/v1
+  # model: some/model
+  # mcp-credentials: |          # see "MCP servers" below
+  #   https://mcp.example.com Authorization: Bearer ${{ secrets.MCP_TOKEN }}
+  #   npx -y tickets-mcp@1.2.3 TICKETS_API_KEY=${{ secrets.TICKETS_API_KEY }}
+  # tracer: langfuse
+  # langfuse-public-key: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+  # langfuse-secret-key: ${{ secrets.LANGFUSE_SECRET_KEY }}
 ```
 
-4. Create the labels `ai:spec` and `ai:build`, then add `ai:spec` to an issue.
+[`action.yml`](action.yml) lists every option.
 
-In Action mode, comments and PRs come from `github-actions[bot]`. Pushes made with the workflow's `GITHUB_TOKEN` don't start other workflows, so your CI won't run on the draft PR until someone pushes to it. Use a GitHub App (below) if you want CI to run on IssueOrchestrator's PRs automatically.
+### Your CI on its pull requests
 
-## Self-hosting: GitHub App
-
-Run IssueOrchestrator as your own GitHub App on any server. Comments come from your app's name, and its pushes trigger CI as usual.
-
-### 1. Register the GitHub App
-
-Open this link, replace the webhook URL with your server's address, and create the app. It pre-fills the minimal permissions and events:
-
-[**Register IssueOrchestrator as a GitHub App**](https://github.com/settings/apps/new?name=IssueOrchestrator&url=https://github.com/mohofo7/issue-orchestrator&webhook_active=true&webhook_url=https://YOUR-HOST/api/github/webhooks&contents=write&issues=write&pull_requests=write&metadata=read&events[]=issues&events[]=issue_comment&events[]=pull_request_review_comment&events[]=pull_request)
-
-| Permission    | Access         | Why                                                    |
-| ------------- | -------------- | ------------------------------------------------------ |
-| Contents      | Read and write | Clone the repo and push `issueorchestrator/*` branches |
-| Issues        | Read and write | Read issues, post specs and replies                    |
-| Pull requests | Read and write | Open draft PRs, post reviews, reply to review comments |
-| Metadata      | Read           | Required by GitHub                                     |
-
-Events: **Issues**, **Issue comment**, **Pull request review comment**, **Pull request** (for automatic reviews).
-
-Then:
-
-- Set a **webhook secret** (any long random string) and keep it for `GITHUB_WEBHOOK_SECRET`.
-- Note the **App ID**, and generate a **private key** (`.pem`).
-- Install the app on the repos you want (app settings → Install App).
-
-### 2. Run it
-
-IssueOrchestrator is a plain Node.js server in a Docker image. It needs Node 22 and `git`, and listens on `PORT` (default 3000).
-
-| Variable                                                          | Required | Description                                                                                      |
-| ----------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------ |
-| `GITHUB_APP_ID`                                                   | yes      | The App ID                                                                                       |
-| `GITHUB_PRIVATE_KEY`                                              | yes      | The PEM text (newlines as `\n` are fine) or a path to the `.pem` file                            |
-| `GITHUB_WEBHOOK_SECRET`                                           | yes      | The webhook secret                                                                               |
-| `ISSUEORCHESTRATOR_PROVIDER`                                      | no       | `anthropic` (default) or `openai`                                                                |
-| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`                            | yes*     | Key for the provider (*not needed for local servers like Ollama)                                 |
-| `ISSUEORCHESTRATOR_BASE_URL`                                      | no       | OpenAI-compatible endpoint, e.g. `https://openrouter.ai/api/v1`; used only by the provider above |
-| `ISSUEORCHESTRATOR_MODEL`                                         | no*      | Default model (*required for `openai`)                                                           |
-| `ISSUEORCHESTRATOR_TRACER`                                        | no       | `none` (default) or `langfuse`                                                                   |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | no       | For the Langfuse tracer                                                                          |
-| `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages                                                                  |
-| `GITHUB_API_URL`                                                  | no       | For GitHub Enterprise Server, e.g. `https://github.example.com/api/v3`                           |
-
-See [`.env.example`](.env.example) for the full list.
-
-**Docker, on any server**
-
-```bash
-docker run -d -p 3000:3000 --env-file .env --restart unless-stopped ghcr.io/mohofo7/issue-orchestrator:latest
-```
-
-Put it behind HTTPS (Caddy, nginx, a cloud load balancer) and point the app's webhook to `https://<your-host>/api/github/webhooks`. `GET /healthz` returns `ok`.
-
-**Fly.io**
-
-```bash
-fly launch --copy-config --no-deploy        # uses fly.toml from this repo
-fly secrets set GITHUB_APP_ID=... GITHUB_WEBHOOK_SECRET=... ANTHROPIC_API_KEY=... \
-  GITHUB_PRIVATE_KEY="$(cat your-app.private-key.pem)"
-fly deploy
-```
-
-**Railway**
-
-Create a project from this repo (New Project → Deploy from GitHub repo). Railway builds the `Dockerfile` using [`railway.json`](railway.json). Add the variables above, then generate a public domain for the webhook URL.
-
-**From source**
-
-```bash
-pnpm install && pnpm build
-cp .env.example .env   # fill it in
-node --env-file=.env dist/entry/server.js
-```
-
-Keep one instance running: builds run in the background after the webhook is answered, so a server that scales to zero can cut them off.
+With the Action, comments and PRs come from `github-actions[bot]`. GitHub doesn't start other workflows for pushes made this way, so your CI won't run on the draft PR until someone pushes to it. If you need CI to start by itself, [host IssueOrchestrator yourself](#self-hosting-optional).
 
 ## Configuration
 
@@ -286,6 +229,21 @@ A step that sets `provider` must set `model` too. The file only names a provider
 
 The default provider can use `api-key` instead. A custom `base-url` applies only to the default provider, so no other key is ever sent there. On a server, a repo can use any provider you set a key for.
 
+### Automatic reviews
+
+Set `autoReview: true` under `triggers` in `config.yml` to review every new pull request once, when it opens, drafts included. With the Action, also add this trigger under `on:` in the workflow file:
+
+```yaml
+pull_request:
+  types: [opened]
+```
+
+Comment `/review` to get another review after new commits.
+
+Two kinds of pull request are left out, because they would let people without write access spend your model budget: those from forks, and those opened by bots such as Dependabot. Comment `/review` on them instead. Draft PRs that IssueOrchestrator opens are reviewed.
+
+A review is always a plain comment: it never approves, requests changes or blocks a merge.
+
 ## Skills
 
 A skill is a set of instructions the agent loads only when the work calls for it, such as how to write a migration in your project. Add one as `.orchestrator/skills/<name>/SKILL.md` on the default branch:
@@ -350,6 +308,90 @@ Each run is one trace with:
 - errors marked on the span where they happened.
 
 Every IssueOrchestrator comment links to its trace. Traces include prompts and the repository code the agent read, so send them to a Langfuse project you trust with that code. Tokens and API keys are never traced.
+
+## Self-hosting (optional)
+
+**If you use the Action, skip this section.** Self-hosting is the other way to run IssueOrchestrator: on your own server, connected to GitHub through a GitHub App that you register. You then install that app on each repo instead of adding a workflow file.
+
+It's worth the extra work if you want:
+
+- one setup and one API key for many repos,
+- your CI to start by itself on IssueOrchestrator's pull requests,
+- comments to come from your own app's name.
+
+In return, you keep a server running, and [MCP servers](#mcp-servers) aren't available. The `.orchestrator` folder otherwise works the same. Use only one of the two ways in a repo, or every request runs twice.
+
+### 1. Register the GitHub App
+
+Open this link, replace the webhook URL with your server's address, and create the app. It pre-fills the minimal permissions and events:
+
+[**Register IssueOrchestrator as a GitHub App**](https://github.com/settings/apps/new?name=IssueOrchestrator&url=https://github.com/mohofo7/issue-orchestrator&webhook_active=true&webhook_url=https://YOUR-HOST/api/github/webhooks&contents=write&issues=write&pull_requests=write&metadata=read&events[]=issues&events[]=issue_comment&events[]=pull_request_review_comment&events[]=pull_request)
+
+| Permission    | Access         | Why                                                    |
+| ------------- | -------------- | ------------------------------------------------------ |
+| Contents      | Read and write | Clone the repo and push `issueorchestrator/*` branches |
+| Issues        | Read and write | Read issues, post specs and replies                    |
+| Pull requests | Read and write | Open draft PRs, post reviews, reply to review comments |
+| Metadata      | Read           | Required by GitHub                                     |
+
+Events: **Issues**, **Issue comment**, **Pull request review comment**, **Pull request** (for automatic reviews).
+
+Then:
+
+- Set a **webhook secret** (any long random string) and keep it for `GITHUB_WEBHOOK_SECRET`.
+- Note the **App ID**, and generate a **private key** (`.pem`).
+- Install the app on the repos you want (app settings → Install App).
+
+### 2. Run it
+
+IssueOrchestrator is a plain Node.js server in a Docker image. It needs Node 22 and `git`, and listens on `PORT` (default 3000).
+
+| Variable                                                          | Required | Description                                                                                      |
+| ----------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| `GITHUB_APP_ID`                                                   | yes      | The App ID                                                                                       |
+| `GITHUB_PRIVATE_KEY`                                              | yes      | The PEM text (newlines as `\n` are fine) or a path to the `.pem` file                            |
+| `GITHUB_WEBHOOK_SECRET`                                           | yes      | The webhook secret                                                                               |
+| `ISSUEORCHESTRATOR_PROVIDER`                                      | no       | `anthropic` (default) or `openai`                                                                |
+| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`                            | yes*     | Key for the provider (*not needed for local servers like Ollama)                                 |
+| `ISSUEORCHESTRATOR_BASE_URL`                                      | no       | OpenAI-compatible endpoint, e.g. `https://openrouter.ai/api/v1`; used only by the provider above |
+| `ISSUEORCHESTRATOR_MODEL`                                         | no*      | Default model (*required for `openai`)                                                           |
+| `ISSUEORCHESTRATOR_TRACER`                                        | no       | `none` (default) or `langfuse`                                                                   |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | no       | For the Langfuse tracer                                                                          |
+| `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages                                                                  |
+| `GITHUB_API_URL`                                                  | no       | For GitHub Enterprise Server, e.g. `https://github.example.com/api/v3`                           |
+
+See [`.env.example`](.env.example) for the full list.
+
+**Docker, on any server**
+
+```bash
+docker run -d -p 3000:3000 --env-file .env --restart unless-stopped ghcr.io/mohofo7/issue-orchestrator:latest
+```
+
+Put it behind HTTPS (Caddy, nginx, a cloud load balancer) and point the app's webhook to `https://<your-host>/api/github/webhooks`. `GET /healthz` returns `ok`.
+
+**Fly.io**
+
+```bash
+fly launch --copy-config --no-deploy        # uses fly.toml from this repo
+fly secrets set GITHUB_APP_ID=... GITHUB_WEBHOOK_SECRET=... ANTHROPIC_API_KEY=... \
+  GITHUB_PRIVATE_KEY="$(cat your-app.private-key.pem)"
+fly deploy
+```
+
+**Railway**
+
+Create a project from this repo (New Project → Deploy from GitHub repo). Railway builds the `Dockerfile` using [`railway.json`](railway.json). Add the variables above, then generate a public domain for the webhook URL.
+
+**From source**
+
+```bash
+pnpm install && pnpm build
+cp .env.example .env   # fill it in
+node --env-file=.env dist/entry/server.js
+```
+
+Keep one instance running: builds run in the background after the webhook is answered, so a server that scales to zero can cut them off.
 
 ## Plugins
 
