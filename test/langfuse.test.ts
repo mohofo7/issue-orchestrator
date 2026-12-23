@@ -52,7 +52,7 @@ it("exports one trace with spans, tool calls and generations, and links to it", 
       toolCalls: [],
       model: "claude-sonnet-5-5",
       stopReason: "end",
-      usage: { inputTokens: 12, outputTokens: 3 },
+      usage: { inputTokens: 1200, outputTokens: 3, cacheReadTokens: 1000 },
     },
     0.000054,
     new Date(Date.now() - 1000),
@@ -62,7 +62,16 @@ it("exports one trace with spans, tool calls and generations, and links to it", 
   const otel = exported.filter((e) => e.path.includes("/otel/"));
   expect(otel.length).toBeGreaterThan(0);
   const all = otel.map((e) => e.body).join("");
-  for (const name of ["issueorchestrator.build", "read_issue", "tool:read_file", "tool:run_command", "llm:1", "boom"]) {
+  for (const name of [
+    "issueorchestrator.build",
+    "read_issue",
+    "tool:read_file",
+    "tool:run_command",
+    "llm:1",
+    "boom",
+    '\\"input\\":200',
+    "cache_read_input_tokens",
+  ]) {
     expect(all, name).toContain(name);
   }
   expect(otel[0]!.auth).toBe(`Basic ${Buffer.from("pk-lf-test:sk-lf-test").toString("base64")}`);

@@ -12,9 +12,10 @@ export interface RunStats {
 }
 
 export function formatFooter(stats: RunStats): string {
+  const cached = stats.usage.cacheReadTokens;
   const parts = [
     `model \`${stats.model}\``,
-    `${stats.usage.inputTokens.toLocaleString("en-US")} in / ${stats.usage.outputTokens.toLocaleString("en-US")} out tokens`,
+    `${stats.usage.inputTokens.toLocaleString("en-US")} in${cached ? ` (${cached.toLocaleString("en-US")} cached)` : ""} / ${stats.usage.outputTokens.toLocaleString("en-US")} out tokens`,
     stats.costUsd !== undefined ? `~$${stats.costUsd.toFixed(4)}` : undefined,
     `${(stats.durationMs / 1000).toFixed(1)}s`,
     stats.traceUrl ? `[trace](${stats.traceUrl})` : undefined,

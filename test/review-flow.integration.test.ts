@@ -154,7 +154,7 @@ it("posts reviews that only comment, on the new side of the diff", async () => {
 describe("review flow", () => {
   it("reviews the PR's code with read-only tools and comments on lines of the diff", async () => {
     const { github, reviews, reactions, comments } = fakeGitHub({
-      config: "steps: { review: { model: reviewer } }\nprompts: { review: Mind the types. }",
+      config: "steps: { review: { model: reviewer, effort: high } }\nprompts: { review: Mind the types. }",
     });
     const { rt, llm } = runtime([
       {
@@ -172,7 +172,7 @@ describe("review flow", () => {
 
     expect(comments).toEqual([]);
     expect(reactions).toEqual([9]);
-    expect(llm.requests[0]!.model).toBe("reviewer");
+    expect(llm.requests[0]).toMatchObject({ model: "reviewer", effort: "high", cache: "5m" });
     expect(llm.requests[0]!.tools!.map((t) => t.name).sort()).toEqual([
       "add_comment",
       "list_files",

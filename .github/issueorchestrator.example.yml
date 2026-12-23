@@ -1,5 +1,10 @@
 # Copy to .github/issueorchestrator.yml in your repo. Every field is optional.
 model: claude-sonnet-5-5
+# How hard the model works: low, medium, high, xhigh or max. The model's own default applies when not set.
+# effort: medium
+# thinking: off
+maxOutputTokens: 16000
+cache: 5m
 triggers:
   specLabel: ai:spec
   buildLabel: ai:build
@@ -22,6 +27,7 @@ prompts:
 #     model: claude-haiku-5-5
 #   build:
 #     model: claude-opus-5-5
+#     effort: high
 #     maxCostUsd: 5
 # Remote MCP tools for the agent, in Action mode. Credentials go in the workflow's mcp-credentials input.
 # mcpServers:

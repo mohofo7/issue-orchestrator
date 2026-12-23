@@ -2,6 +2,7 @@ import { z } from "zod";
 import { type AgentRun, runAgent } from "../agent/loop.js";
 import { skillTools } from "../agent/skills.js";
 import { type AgentTool, ToolError } from "../agent/tools.js";
+import { modelSettings } from "../config/repo-config.js";
 import { formatFooter } from "../core/comments.js";
 import { type ChangedFile, numberPatch } from "../core/diff.js";
 import type { IssueOrchestratorEvent } from "../core/events.js";
@@ -22,6 +23,7 @@ const STOP_NOTES: Record<AgentRun["stoppedBy"], string> = {
   max_iterations: "⚠️ The review hit the iteration limit, so it may be incomplete.",
   max_tokens: "⚠️ The review hit the token limit, so it may be incomplete.",
   max_cost: "⚠️ The review hit the cost limit, so it may be incomplete.",
+  max_output: "⚠️ A model response hit `maxOutputTokens`, so this review may be incomplete.",
 };
 
 /** The text after `/review`, or null when the comment doesn't start with `/review`. */
@@ -112,6 +114,7 @@ export const reviewCommand: Command = {
       const run = await runAgent({
         llm,
         model,
+        settings: { ...modelSettings(config), cache: config.cache },
         system: REVIEW_SYSTEM_PROMPT,
         task: reviewTaskPrompt({
           pr,
