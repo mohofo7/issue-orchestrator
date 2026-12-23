@@ -7,7 +7,11 @@ import { z } from "zod";
  */
 export const appConfigSchema = z.object({
   provider: z.string().min(1).default("anthropic"),
+  /** Key for `provider`. Defaults to the one in `apiKeys`. */
   apiKey: z.string().min(1).optional(),
+  /** Keys by provider name. A repo can pick any provider that has one. */
+  apiKeys: z.record(z.string(), z.string().min(1).optional()).default({}),
+  /** Custom endpoint for `provider`. Never used with another provider's key. */
   baseUrl: z.url().optional(),
   model: z.string().min(1).optional(),
   tracer: z.string().min(1).default("none"),
@@ -21,13 +25,9 @@ const DEFAULT_MODELS: Record<string, string> = {
   anthropic: "claude-sonnet-5-5",
 };
 
-/** The model a repo gets when its config doesn't name one. */
-export function defaultModel(config: AppConfig): string {
-  const model = config.model ?? DEFAULT_MODELS[config.provider];
-  if (!model) {
-    throw new Error(`No default model for provider "${config.provider}". Set ISSUEORCHESTRATOR_MODEL.`);
-  }
-  return model;
+/** The model a repo gets when its config doesn't name one. The operator's model belongs to the operator's provider. */
+export function defaultModel(config: AppConfig, provider = config.provider): string | undefined {
+  return (provider === config.provider ? config.model : undefined) ?? DEFAULT_MODELS[provider];
 }
 
 const blankToUndefined = (value: string | undefined) => (value && value.trim() !== "" ? value.trim() : undefined);
@@ -40,14 +40,10 @@ export function splitList(value: string | undefined): string[] {
 }
 
 export function appConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AppConfig {
-  const provider = blankToUndefined(env.ISSUEORCHESTRATOR_PROVIDER) ?? "anthropic";
-  const apiKey =
-    blankToUndefined(env.ISSUEORCHESTRATOR_API_KEY) ??
-    (provider === "anthropic" ? blankToUndefined(env.ANTHROPIC_API_KEY) : undefined) ??
-    (provider === "openai" ? blankToUndefined(env.OPENAI_API_KEY) : undefined);
   return appConfigSchema.parse({
-    provider,
-    apiKey,
+    provider: blankToUndefined(env.ISSUEORCHESTRATOR_PROVIDER),
+    apiKey: blankToUndefined(env.ISSUEORCHESTRATOR_API_KEY),
+    apiKeys: { anthropic: blankToUndefined(env.ANTHROPIC_API_KEY), openai: blankToUndefined(env.OPENAI_API_KEY) },
     baseUrl: blankToUndefined(env.ISSUEORCHESTRATOR_BASE_URL),
     model: blankToUndefined(env.ISSUEORCHESTRATOR_MODEL),
     tracer: blankToUndefined(env.ISSUEORCHESTRATOR_TRACER),

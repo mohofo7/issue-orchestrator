@@ -20,6 +20,8 @@ export const ALWAYS_IGNORED = [
   "**/node_modules/**",
 ];
 
+/** Only a name: its key and address come from the operator. */
+const provider = z.string().min(1);
 const model = z.string().min(1);
 /** Off isn't possible on every model. When not set, the model decides. */
 const thinking = z.enum(["on", "off"]);
@@ -39,10 +41,15 @@ const maxTokensPerRun = z.number().int().min(10_000).max(5_000_000);
 const maxCostUsd = z.number().positive().max(50);
 
 /** The spec step is a single model call without tools, so it has no run limits, commands or cache to set. */
-const specStep = z.object({ model, thinking, effort, maxOutputTokens, ignorePaths }).partial().strict().prefault({});
+const specStep = z
+  .object({ provider, model, thinking, effort, maxOutputTokens, ignorePaths })
+  .partial()
+  .strict()
+  .prefault({});
 
 const agentStep = z
   .object({
+    provider,
     model,
     thinking,
     effort,
@@ -70,7 +77,9 @@ const agentStep = z
  */
 export const repoConfigSchema = z
   .object({
-    /** Model name for the configured provider. Defaults to the server's model. */
+    /** LLM provider. Defaults to the server's or workflow's. */
+    provider: provider.optional(),
+    /** Model name for the provider. Defaults to the server's model. */
     model: model.optional(),
     thinking: thinking.optional(),
     effort: effort.optional(),
@@ -123,6 +132,16 @@ export const repoConfigSchema = z
   })
   .strict()
   .superRefine((config, ctx) => {
+    for (const [step, own] of Object.entries(config.steps)) {
+      // The shared model's name may mean nothing to another provider.
+      if (own.provider && !own.model) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["steps", step, "model"],
+          message: "Set a model for this step too, because it sets a provider.",
+        });
+      }
+    }
     for (const step of ["build", "fix"] as const) {
       const unknown = config.steps[step].mcpServers?.filter((name) => !Object.hasOwn(config.mcpServers, name));
       if (unknown?.length) {

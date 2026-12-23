@@ -91,6 +91,7 @@ steps:
     };
     expect(error("steps: { spec: { maxIterations: 5 } }")).toMatch(/maxIterations/);
     expect(error("steps: { spec: { cache: 1h } }")).toMatch(/cache/);
+    expect(error("model: m\nsteps: { fix: { provider: openai } }")).toMatch(/Set a model for this step too/);
     expect(error("effort: extreme")).toMatch(/effort/);
     expect(error("steps: { review: {} }")).toMatch(/review/);
     expect(error("steps: { build: { maxCostUsd: 500 } }")).toMatch(/maxCostUsd/);

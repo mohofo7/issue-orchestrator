@@ -4,7 +4,7 @@
  */
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAnthropicProvider } from "../src/llm/anthropic.js";
 import { createOpenAiProvider } from "../src/llm/openai.js";
 import type { ChatMessage, LlmRequest } from "../src/plugins/types.js";
@@ -110,6 +110,82 @@ describe("model settings", () => {
     expect(await sent({ thinking: "on", cache: "5m" })).toBeUndefined();
     expect(await sent({ effort: "low" })).toBe("low");
     expect(await sent({ thinking: "off", effort: "low" })).toBe("none");
+  });
+});
+
+describe("OpenAI's own API", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const request: LlmRequest = {
+    model: "gpt",
+    system: "s",
+    maxTokens: 100,
+    effort: "high",
+    tools,
+    messages: [{ role: "user", content: "go" }],
+  };
+
+  /** Plays api.openai.com, answering each call with one event. */
+  function fakeOpenAi(event: Record<string, unknown>) {
+    const sent: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      sent.push({ url, body: JSON.parse(init.body as string) });
+      return new Response(`event: ${event.type as string}\ndata: ${JSON.stringify(event)}\n\n`, {
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+    return sent;
+  }
+
+  const output = [
+    { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "secret" },
+    { type: "message", role: "assistant", content: [{ type: "output_text", text: "Reading." }] },
+    { type: "function_call", call_id: "call_1", name: "read_file", arguments: '{"path":"a"}' },
+  ];
+  const usage = { input_tokens: 90, output_tokens: 5, input_tokens_details: { cached_tokens: 60 } };
+
+  it("uses the Responses API and sends earlier output back unchanged", async () => {
+    const sent = fakeOpenAi({ type: "response.completed", response: { model: "gpt", output, usage } });
+    const llm = createOpenAiProvider({ apiKey: "k" });
+    const res = await llm.generate(request);
+    expect(res).toMatchObject({
+      text: "Reading.",
+      stopReason: "tool_use",
+      toolCalls: [{ id: "call_1", name: "read_file", input: { path: "a" } }],
+      usage: { inputTokens: 90, outputTokens: 5, cacheReadTokens: 60 },
+    });
+    expect(sent[0]).toMatchObject({
+      url: "https://api.openai.com/v1/responses",
+      body: {
+        store: false,
+        instructions: "s",
+        max_output_tokens: 100,
+        reasoning: { effort: "high" },
+        tools: [{ type: "function", name: "read_file", strict: false }],
+      },
+    });
+
+    await llm.generate({
+      ...request,
+      messages: [
+        ...request.messages,
+        { role: "assistant", content: res.text, toolCalls: res.toolCalls, raw: res.raw },
+        { role: "tool", results: [{ toolCallId: "call_1", content: "nope", isError: true }] },
+      ],
+    });
+    expect(sent[1]!.body.input).toEqual([
+      { role: "user", content: "go" },
+      ...output,
+      { type: "function_call_output", call_id: "call_1", output: "Error: nope" },
+    ]);
+  });
+
+  it("reports a cut-off response and a failed one", async () => {
+    const response = { model: "gpt", output, usage, incomplete_details: { reason: "max_output_tokens" } };
+    fakeOpenAi({ type: "response.incomplete", response });
+    expect((await createOpenAiProvider({ apiKey: "k" }).generate(request)).stopReason).toBe("max_tokens");
+    fakeOpenAi({ type: "response.failed", response: { error: { message: "overloaded" } } });
+    await expect(createOpenAiProvider({ apiKey: "k" }).generate(request)).rejects.toThrow("overloaded");
   });
 });
 

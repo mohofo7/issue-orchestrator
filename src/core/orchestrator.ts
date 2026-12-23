@@ -1,4 +1,10 @@
-import { configForStep, defaultRepoConfig, parseRepoConfig, REPO_CONFIG_PATH } from "../config/repo-config.js";
+import {
+  configForStep,
+  defaultRepoConfig,
+  parseRepoConfig,
+  REPO_CONFIG_PATH,
+  type StepConfig,
+} from "../config/repo-config.js";
 import type { McpCredentials } from "../config/mcp-credentials.js";
 import type { GitHubClient } from "../github/client.js";
 import type { AgentTool } from "../agent/tools.js";
@@ -11,6 +17,8 @@ export interface Runtime {
   commands: Command[];
   llm: LlmProvider;
   defaultModel: string;
+  /** The provider a repo picks by name, with the operator's key for it. Throws when it isn't set up. */
+  selectProvider?(name: string): { llm: LlmProvider; defaultModel?: string };
   tracer: Tracer;
   sandbox: Sandbox;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -25,6 +33,14 @@ export async function canTrigger(github: GitHubClient, event: IssueOrchestratorE
   if (event.actor.isBot) return false;
   const permission = await github.getPermission(event.repo, event.actor.login);
   return permission === "admin" || permission === "write";
+}
+
+function chooseModel(runtime: Runtime, config: StepConfig): { llm: LlmProvider; model: string } {
+  if (config.provider && !runtime.selectProvider) throw new Error("This server doesn't let repos pick a provider.");
+  const { llm, defaultModel } = config.provider ? runtime.selectProvider!(config.provider) : runtime;
+  const model = config.model ?? defaultModel;
+  if (!model) throw new Error(`Set a \`model\` for provider "${config.provider}" in \`${REPO_CONFIG_PATH}\`.`);
+  return { llm, model };
 }
 
 /** Routes one event to the command that handles it. Never throws. */
@@ -60,15 +76,26 @@ export async function handleEvent(
     }
 
     const config = configForStep(repoConfig, command.name);
-    const model = config.model ?? runtime.defaultModel;
-    const trace = await runtime.tracer.startTrace(`issueorchestrator.${command.name}`, { ...where, model });
-    log.info("running command", { ...where, command: command.name, model });
+    let chosen: ReturnType<typeof chooseModel>;
+    try {
+      chosen = chooseModel(runtime, config);
+    } catch (error) {
+      await github.createComment(event.repo, event.issueNumber, formatError(`start \`${command.name}\``, error));
+      return;
+    }
+    const { llm, model } = chosen;
+    const trace = await runtime.tracer.startTrace(`issueorchestrator.${command.name}`, {
+      ...where,
+      provider: llm.name,
+      model,
+    });
+    log.info("running command", { ...where, command: command.name, provider: llm.name, model });
     try {
       await command.run({
         event,
         config,
         github,
-        llm: runtime.llm,
+        llm,
         model,
         sandbox: runtime.sandbox,
         tools: runtime.tools,

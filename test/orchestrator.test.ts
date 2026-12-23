@@ -146,6 +146,31 @@ describe("handleEvent", () => {
     expect(vi.mocked(llm.generate).mock.calls[0]![0].model).toBe("claude-haiku-5-5");
   });
 
+  it("runs a step on its own provider", async () => {
+    const other = fakeLlm();
+    const llm = fakeLlm();
+    const { github, comments } = fakeGitHub({
+      config: "model: shared\nsteps:\n  spec: { provider: openai, model: gpt }",
+    });
+    const selectProvider = vi.fn(() => ({ llm: other }));
+    await handleEvent({ ...runtime(llm), selectProvider }, github, labeled());
+    expect(selectProvider).toHaveBeenCalledWith("openai");
+    expect(vi.mocked(other.generate).mock.calls[0]![0].model).toBe("gpt");
+    expect(llm.generate).not.toHaveBeenCalled();
+
+    const failing = () => {
+      throw new Error("There is no API key");
+    };
+    await handleEvent({ ...runtime(llm), selectProvider: failing }, github, labeled());
+    expect(comments[1]).toMatch(/couldn't start `spec`[^]*There is no API key/);
+  });
+
+  it("asks for a model when the repo's provider has no default", async () => {
+    const { github, comments } = fakeGitHub({ config: "provider: openai" });
+    await handleEvent({ ...runtime(), selectProvider: () => ({ llm: fakeLlm() }) }, github, labeled());
+    expect(comments[0]).toMatch(/Set a `model` for provider "openai"/);
+  });
+
   it("explains an invalid config instead of running", async () => {
     const { github, comments } = fakeGitHub({ config: "maxIterations: 9999" });
     const llm = fakeLlm();
