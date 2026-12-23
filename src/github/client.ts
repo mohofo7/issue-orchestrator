@@ -8,6 +8,11 @@ export interface Issue {
   author: string;
 }
 
+export interface SubIssue {
+  number: number;
+  body: string;
+}
+
 export type Permission = "admin" | "write" | "read" | "none";
 
 export interface Comment {
@@ -46,11 +51,24 @@ export interface ReviewComment {
   body: string;
 }
 
+/** An inline comment that is already on a pull request. */
+export interface ReviewThreadComment {
+  isBot: boolean;
+  path: string;
+  /** Null when the line is no longer in the diff, or when the comment is on the whole file. */
+  line: number | null;
+  diffHunk: string;
+  body: string;
+}
+
 /** The small slice of the GitHub API that IssueOrchestrator uses. Easy to mock in tests. */
 export interface GitHubClient {
   getIssue(repo: RepoRef, issueNumber: number): Promise<Issue>;
   listComments(repo: RepoRef, issueNumber: number): Promise<Comment[]>;
   createComment(repo: RepoRef, issueNumber: number, body: string): Promise<{ id: number; url: string }>;
+  listSubIssues(repo: RepoRef, parentNumber: number): Promise<SubIssue[]>;
+  /** Opens an issue as a sub-issue of `parentNumber`. */
+  createSubIssue(repo: RepoRef, parentNumber: number, issue: { title: string; body: string }): Promise<SubIssue>;
   getPermission(repo: RepoRef, username: string): Promise<Permission>;
   getRepoInfo(repo: RepoRef): Promise<RepoInfo>;
   /** All file paths in the repo at `ref`. */
@@ -71,7 +89,10 @@ export interface GitHubClient {
     prNumber: number,
     review: { commitSha: string; body: string; comments: ReviewComment[] },
   ): Promise<void>;
-  /** Replies in the thread of an inline review comment. */
+  getReviewComment(repo: RepoRef, commentId: number): Promise<ReviewThreadComment>;
+  /** The first comment of each unresolved review thread. */
+  listOpenReviewComments(repo: RepoRef, prNumber: number): Promise<ReviewThreadComment[]>;
+  /** Replies in the thread of an inline review comment. `commentId` must be the first comment of the thread. */
   replyToReviewComment(repo: RepoRef, prNumber: number, commentId: number, body: string): Promise<void>;
   /** Adds an 👀 reaction to show a comment was picked up. */
   acknowledge(repo: RepoRef, comment: { id: number; isReviewComment: boolean }): Promise<void>;
@@ -83,6 +104,34 @@ export interface GitHubClient {
 export interface OctokitLike {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   request: (route: string, params?: Record<string, unknown>) => Promise<{ data: any }>;
+}
+
+// Only GraphQL says which threads are resolved.
+// shortcut: reads the newest 100 threads, add paging if pull requests get more.
+const OPEN_THREADS_QUERY = `query ($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      reviewThreads(last: 100) {
+        nodes {
+          isResolved
+          comments(first: 1) { nodes { author { __typename } path line diffHunk body } }
+        }
+      }
+    }
+  }
+}`;
+
+interface ThreadNode {
+  isResolved: boolean;
+  comments: {
+    nodes: {
+      author: { __typename: string } | null;
+      path: string;
+      line: number | null;
+      diffHunk: string;
+      body: string;
+    }[];
+  };
 }
 
 function isNotFound(err: unknown): boolean {
@@ -171,6 +220,41 @@ export function createGitHubClient(octokit: OctokitLike, getToken: () => Promise
       });
     },
 
+    async getReviewComment({ owner, repo }, commentId) {
+      const { data } = await octokit.request("GET /repos/{owner}/{repo}/pulls/comments/{comment_id}", {
+        owner,
+        repo,
+        comment_id: commentId,
+      });
+      return {
+        isBot: data.user?.type === "Bot",
+        path: data.path,
+        line: data.line ?? null,
+        diffHunk: data.diff_hunk,
+        body: data.body,
+      };
+    },
+
+    async listOpenReviewComments({ owner, repo }, prNumber) {
+      const { data } = await octokit.request("POST /graphql", {
+        query: OPEN_THREADS_QUERY,
+        variables: { owner, repo, number: prNumber },
+      });
+      // GraphQL reports errors with status 200.
+      if (data.errors?.length) throw new Error(data.errors[0].message);
+      const threads: ThreadNode[] = data.data.repository.pullRequest.reviewThreads.nodes;
+      return threads
+        .filter((t) => !t.isResolved)
+        .flatMap((t) => t.comments.nodes)
+        .map(({ author, path, line, diffHunk, body }) => ({
+          isBot: author?.__typename === "Bot",
+          path,
+          line,
+          diffHunk,
+          body,
+        }));
+    },
+
     async replyToReviewComment({ owner, repo }, prNumber, commentId, body) {
       await octokit.request("POST /repos/{owner}/{repo}/pulls/{pull_number}/comments/{comment_id}/replies", {
         owner,
@@ -200,6 +284,36 @@ export function createGitHubClient(octokit: OctokitLike, getToken: () => Promise
         issue_number: issueNumber,
       });
       return { number: data.number, title: data.title, body: data.body ?? "", author: data.user?.login ?? "" };
+    },
+
+    async listSubIssues({ owner, repo }, parentNumber) {
+      // GitHub allows 100 sub-issues per issue, so one page holds them all.
+      const { data } = await octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
+        owner,
+        repo,
+        issue_number: parentNumber,
+        per_page: 100,
+      });
+      return (data as { number: number; body?: string | null }[]).map(({ number, body }) => ({
+        number,
+        body: body ?? "",
+      }));
+    },
+
+    async createSubIssue({ owner, repo }, parentNumber, { title, body }) {
+      const { data: parent } = await octokit.request("GET /repos/{owner}/{repo}/issues/{issue_number}", {
+        owner,
+        repo,
+        issue_number: parentNumber,
+      });
+      const { data } = await octokit.request("POST /repos/{owner}/{repo}/issues", {
+        owner,
+        repo,
+        title,
+        body,
+        parent_issue_id: parent.id, // the id, not the number
+      });
+      return { number: data.number, body };
     },
 
     async createComment({ owner, repo }, issueNumber, body) {

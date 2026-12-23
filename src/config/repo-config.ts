@@ -46,7 +46,7 @@ const maxIterations = z.number().int().min(1).max(100);
 const maxTokensPerRun = z.number().int().min(10_000).max(5_000_000);
 const maxCostUsd = z.number().positive().max(50);
 
-/** The only repository tools the spec and review steps can have. They read text and code that anyone may have written. */
+/** The only repository tools the spec, split and review steps can have. They read text and code that anyone may have written. */
 export const READ_ONLY_TOOLS = ["read_file", "list_files", "search"] as const;
 
 const names = z.array(z.string().min(1));
@@ -79,8 +79,8 @@ const agentStep = z
 const readOnlyStep = agentStep.omit({ setupCommands: true, allowedCommands: true, commandTimeoutSeconds: true });
 const readOnlyTools = z.array(z.enum(READ_ONLY_TOOLS));
 
-/** No repository tools by default: the prompt already holds the likely files, so a spec stays one cheap call. */
-const specStep = readOnlyStep.extend({ tools: readOnlyTools.default([]) });
+/** For spec and split. No repository tools by default: the prompt already holds the likely files, so a run stays cheap. */
+const planningStep = readOnlyStep.extend({ tools: readOnlyTools.default([]) });
 
 /** No MCP servers by default: a review reads pull requests from anyone, and those tools can send data out. */
 const reviewStep = readOnlyStep.extend({ tools: readOnlyTools.optional(), mcpServers: names.default([]) });
@@ -121,6 +121,7 @@ export const repoConfigSchema = z
     prompts: z
       .object({
         spec: z.string().max(4000).optional(),
+        split: z.string().max(4000).optional(),
         build: z.string().max(4000).optional(),
         /** Defaults to the build instructions. */
         fix: z.string().max(4000).optional(),
@@ -157,7 +158,8 @@ export const repoConfigSchema = z
     /** Settings for one step. Each one replaces the top-level setting of the same name in that step. */
     steps: z
       .object({
-        spec: specStep.prefault({}),
+        spec: planningStep.prefault({}),
+        split: planningStep.prefault({}),
         build: agentStep.prefault({}),
         fix: agentStep.prefault({}),
         review: reviewStep.prefault({}),

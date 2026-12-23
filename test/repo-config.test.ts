@@ -85,7 +85,7 @@ steps:
   });
 
   it("lets every step name its own provider", () => {
-    for (const name of ["spec", "build", "fix", "review"]) {
+    for (const name of ["spec", "split", "build", "fix", "review"]) {
       const result = parseRepoConfig(`provider: anthropic\nsteps: { ${name}: { provider: openai, model: gpt } }`);
       if (!result.ok) throw new Error(result.error);
       expect(configForStep(result.config, name)).toMatchObject({ provider: "openai", model: "gpt" });
