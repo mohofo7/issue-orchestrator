@@ -11,13 +11,6 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -29,8 +22,6 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
-        env:
-          TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: pnpm build
 
   docker:
@@ -44,10 +35,7 @@ jobs:
           openssl genrsa -out key.pem 2048
           docker run -d --name ip -p 3000:3000 \
             -e GITHUB_APP_ID=1 -e GITHUB_WEBHOOK_SECRET=ci -e GITHUB_PRIVATE_KEY="$(cat key.pem)" \
-            -e GITHUB_CLIENT_ID=ci -e GITHUB_CLIENT_SECRET=ci -e ISSUEORCHESTRATOR_SECRET="$(openssl rand -hex 32)" \
-            -v io-data:/data -e ANTHROPIC_API_KEY=unused issueorchestrator:ci
-          for i in $(seq 1 20); do curl -fs localhost:3000/healthz && break; sleep 1; done
+            -e ANTHROPIC_API_KEY=unused issueorchestrator:ci
+          for i in $(seq 1 20); do curl -fs localhost:3000/healthz && exit 0; sleep 1; done
           docker logs ip
-          curl -fs localhost:3000/dashboard | grep "Sign in with GitHub"
-          test "$(docker exec ip stat -c %U /data/issueorchestrator.db)" = node
-          test "$(docker exec ip stat -c %U /proc/1)" = node
+          exit 1

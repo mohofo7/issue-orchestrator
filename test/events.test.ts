@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { toIssueOrchestratorEvent } from "../src/core/events.js";
 
-const repository = { id: 99, name: "demo", owner: { login: "acme" } };
+const repository = { name: "demo", owner: { login: "acme" } };
 const sender = { login: "dana", type: "User" };
 
 describe("toIssueOrchestratorEvent", () => {
@@ -15,7 +15,7 @@ describe("toIssueOrchestratorEvent", () => {
     });
     expect(event).toEqual({
       kind: "issue_labeled",
-      repo: { owner: "acme", repo: "demo", id: 99 },
+      repo: { owner: "acme", repo: "demo" },
       issueNumber: 7,
       label: "ai:spec",
       actor: { login: "dana", isBot: false },
@@ -58,12 +58,12 @@ describe("review comments", () => {
       action: "created",
       pull_request: { number: 8 },
       comment: { id: 3, body: "/fix x", path: "a.ts", line: 4, diff_hunk: "@@", user: { login: "dana", type: "User" } },
-      repository: { id: 99, name: "demo", owner: { login: "acme" } },
+      repository: { name: "demo", owner: { login: "acme" } },
       sender: { login: "dana", type: "User" },
     });
     expect(event).toEqual({
       kind: "review_comment",
-      repo: { owner: "acme", repo: "demo", id: 99 },
+      repo: { owner: "acme", repo: "demo" },
       issueNumber: 8,
       commentId: 3,
       body: "/fix x",

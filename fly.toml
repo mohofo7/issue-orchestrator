@@ -8,11 +8,6 @@ primary_region = "ams"
 [env]
   PORT = "3000"
 
-# Holds the dashboard's SQLite database.
-[mounts]
-  source = "data"
-  destination = "/data"
-
 [http_service]
   internal_port = 3000
   force_https = true

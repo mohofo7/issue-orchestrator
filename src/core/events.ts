@@ -7,8 +7,6 @@ import { z } from "zod";
 export interface RepoRef {
   owner: string;
   repo: string;
-  /** GitHub's ID for the repo, which stays the same after a rename. Set on every event. */
-  id?: number;
 }
 
 export interface Actor {
@@ -48,7 +46,7 @@ export type IssueOrchestratorEvent =
     };
 
 const user = z.object({ login: z.string(), type: z.string() });
-const repository = z.object({ id: z.number(), name: z.string(), owner: z.object({ login: z.string() }) });
+const repository = z.object({ name: z.string(), owner: z.object({ login: z.string() }) });
 
 const labeledPayload = z.object({
   action: z.literal("labeled"),
@@ -82,7 +80,7 @@ const reviewCommentPayload = z.object({
 });
 
 const actor = (u: z.infer<typeof user>): Actor => ({ login: u.login, isBot: u.type === "Bot" });
-const repoRef = (r: z.infer<typeof repository>): RepoRef => ({ owner: r.owner.login, repo: r.name, id: r.id });
+const repoRef = (r: z.infer<typeof repository>): RepoRef => ({ owner: r.owner.login, repo: r.name });
 
 /** Returns null for events IssueOrchestrator doesn't handle. */
 export function toIssueOrchestratorEvent(eventName: string, payload: unknown): IssueOrchestratorEvent | null {

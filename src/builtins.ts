@@ -18,11 +18,6 @@ export const builtinPlugin: IssueOrchestratorPlugin = {
     api.addTracer("none", () => noopTracer);
     api.addTracer("langfuse", () => createLangfuseTracer(langfuseOptionsFromEnv()));
     api.addSandbox("local", () => localSandbox);
-    // Imported on demand: Action mode never opens a database.
-    api.addStore("sqlite", async (url) => (await import("./settings/sqlite.js")).createSqliteStore(url));
-    for (const scheme of ["postgres", "postgresql"]) {
-      api.addStore(scheme, async (url) => (await import("./settings/postgres.js")).createPostgresStore(url));
-    }
     api.addCommand(specCommand);
     api.addCommand(buildCommand);
     api.addCommand(fixCommand);

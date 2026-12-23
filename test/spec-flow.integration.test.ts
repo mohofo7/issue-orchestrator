@@ -91,7 +91,7 @@ it("turns a labeled issue into a spec comment", async () => {
     action: "labeled",
     issue: { number: 12 },
     label: { name: "ai:spec" },
-    repository: { id: 99, name: "demo", owner: { login: "acme" } },
+    repository: { name: "demo", owner: { login: "acme" } },
     sender: { login: "dana", type: "User" },
   });
   expect(event).not.toBeNull();

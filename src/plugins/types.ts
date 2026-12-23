@@ -7,8 +7,6 @@ import type { IssueOrchestratorEvent } from "../core/events.js";
 import type { RepoConfig } from "../config/repo-config.js";
 import type { GitHubClient } from "../github/client.js";
 import type { Logger } from "../core/logger.js";
-import type { McpServer } from "../agent/mcp.js";
-import type { Skill } from "../agent/skills.js";
 import type { AgentTool } from "../agent/tools.js";
 
 // ---------- LLM providers ----------
@@ -138,29 +136,6 @@ export interface Sandbox {
 
 export type SandboxFactory = () => Sandbox;
 
-// ---------- Settings store (used by the dashboard) ----------
-
-export interface SettingsRecord {
-  key: string;
-  /** JSON text. */
-  value: string;
-  /** GitHub login of the person who last saved it. */
-  updatedBy: string;
-  /** ISO 8601 time. */
-  updatedAt: string;
-}
-
-/** Stores small JSON values by scope and key. */
-export interface SettingsStore {
-  list(scope: string): Promise<SettingsRecord[]>;
-  set(scope: string, key: string, value: string, updatedBy: string): Promise<void>;
-  delete(scope: string, key: string): Promise<void>;
-  close(): Promise<void>;
-}
-
-/** Opens the database at `url`. Factories are registered by URL scheme, such as `sqlite`. */
-export type SettingsStoreFactory = (url: string) => Promise<SettingsStore>;
-
 // ---------- Commands (what triggers IssueOrchestrator) ----------
 
 export interface CommandContext {
@@ -173,9 +148,6 @@ export interface CommandContext {
   /** Tools the build agent can use: the built-ins plus any added by plugins. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tools: AgentTool<any>[];
-  /** Skills and MCP servers set up in the dashboard for this repo. */
-  skills: Skill[];
-  mcpServers: McpServer[];
   trace: Trace;
   log: Logger;
 }
@@ -192,7 +164,6 @@ export interface PluginApi {
   addProvider(name: string, factory: LlmProviderFactory): void;
   addTracer(name: string, factory: TracerFactory): void;
   addSandbox(name: string, factory: SandboxFactory): void;
-  addStore(scheme: string, factory: SettingsStoreFactory): void;
   addCommand(command: Command): void;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   addTool(tool: AgentTool<any>): void;

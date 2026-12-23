@@ -3,8 +3,8 @@ import { defaultRepoConfig, parseRepoConfig } from "../src/config/repo-config.js
 
 describe("parseRepoConfig", () => {
   it("uses safe defaults when the file is missing or empty", () => {
-    expect(parseRepoConfig(null)).toEqual({ ok: true, config: defaultRepoConfig, raw: {} });
-    expect(parseRepoConfig("  \n")).toEqual({ ok: true, config: defaultRepoConfig, raw: {} });
+    expect(parseRepoConfig(null)).toEqual({ ok: true, config: defaultRepoConfig });
+    expect(parseRepoConfig("  \n")).toEqual({ ok: true, config: defaultRepoConfig });
     expect(defaultRepoConfig).toMatchObject({
       triggers: { specLabel: "ai:spec", buildLabel: "ai:build" },
       allowedCommands: [],

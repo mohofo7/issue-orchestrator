@@ -1,6 +1,4 @@
 import { type AgentRun, runAgent } from "../agent/loop.js";
-import { openMcpTools } from "../agent/mcp.js";
-import { skillTools } from "../agent/skills.js";
 import { formatExec, runAllowedCommand, type ToolContext } from "../agent/tools.js";
 import type { CommandContext, Workspace } from "../plugins/types.js";
 import { BUILD_SYSTEM_PROMPT } from "../prompts/build.js";
@@ -60,7 +58,6 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
   const workspace: Workspace = await trace.span("create_workspace", () =>
     sandbox.createWorkspace({ cloneUrl: info.cloneUrl, token, ref: options.cloneRef }),
   );
-  let mcp: Awaited<ReturnType<typeof openMcpTools>> | undefined;
   try {
     if (options.newBranch) {
       if (await remoteBranchExists(workspace, options.branch, token)) {
@@ -78,15 +75,12 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
       allowedCommands: config.allowedCommands,
       commandTimeoutMs: config.commandTimeoutSeconds * 1000,
     };
-    if (ctx.mcpServers.length) {
-      mcp = await trace.span("connect_mcp_servers", () => openMcpTools(ctx.mcpServers, ctx.log));
-    }
     const run = await runAgent({
       llm,
       model,
       system: BUILD_SYSTEM_PROMPT,
       task: options.task,
-      tools: [...tools, ...skillTools(ctx.skills), ...(mcp?.tools ?? [])],
+      tools,
       toolContext,
       limits: { maxIterations: config.maxIterations, maxTokens: config.maxTokensPerRun, maxCostUsd: config.maxCostUsd },
       trace,
@@ -113,7 +107,6 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
     });
     return { run, changed, checks, diffStat: stat, footer };
   } finally {
-    await mcp?.close();
     await workspace.dispose();
   }
 }

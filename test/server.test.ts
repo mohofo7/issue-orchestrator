@@ -48,7 +48,7 @@ const payload = JSON.stringify({
   action: "labeled",
   issue: { number: 1 },
   label: { name: "ai:spec" },
-  repository: { id: 99, name: "demo", owner: { login: "acme" } },
+  repository: { name: "demo", owner: { login: "acme" } },
   sender: { login: "dana", type: "User" },
   installation: { id: 42 },
 });

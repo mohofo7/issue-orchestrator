@@ -69,7 +69,7 @@ export interface OctokitLike {
   request: (route: string, params?: Record<string, unknown>) => Promise<{ data: any }>;
 }
 
-export function isNotFound(err: unknown): boolean {
+function isNotFound(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { status?: number }).status === 404;
 }
 
