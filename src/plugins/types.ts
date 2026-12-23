@@ -5,7 +5,7 @@
  */
 import type { IssueOrchestratorEvent } from "../core/events.js";
 import type { McpCredentials } from "../config/mcp-credentials.js";
-import type { RepoConfig } from "../config/repo-config.js";
+import type { RepoConfig, StepConfig } from "../config/repo-config.js";
 import type { GitHubClient } from "../github/client.js";
 import type { Logger } from "../core/logger.js";
 import type { AgentTool } from "../agent/tools.js";
@@ -141,7 +141,8 @@ export type SandboxFactory = () => Sandbox;
 
 export interface CommandContext {
   event: IssueOrchestratorEvent;
-  config: RepoConfig;
+  /** The repo's settings, with the ones for this step applied. */
+  config: StepConfig;
   github: GitHubClient;
   llm: LlmProvider;
   model: string;

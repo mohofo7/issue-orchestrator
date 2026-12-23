@@ -1,7 +1,7 @@
 // Public API for plugin authors and for embedding IssueOrchestrator.
 export type * from "./plugins/types.js";
 export type { IssueOrchestratorEvent, RepoRef, Actor } from "./core/events.js";
-export type { RepoConfig } from "./config/repo-config.js";
+export type { RepoConfig, StepConfig } from "./config/repo-config.js";
 export type { GitHubClient, Issue, Permission, Comment, RepoInfo, PullRequestRef } from "./github/client.js";
 export { type AgentTool, type ToolContext, ToolError, safePath } from "./agent/tools.js";
 export type { Skill } from "./config/skill-file.js";

@@ -29,7 +29,7 @@ beforeEach(async () => {
   git(seed, "push", "-q", remote, "main", "main:issueorchestrator/4");
 });
 
-function fakeGitHub(pr: Partial<PullRequest> = {}) {
+function fakeGitHub(pr: Partial<PullRequest> = {}, config: string | null = null) {
   const replies: { commentId: number; body: string }[] = [];
   const comments: string[] = [];
   const reactions: number[] = [];
@@ -43,7 +43,7 @@ function fakeGitHub(pr: Partial<PullRequest> = {}) {
     getPermission: async () => "write",
     getRepoInfo: async () => ({ defaultBranch: "main", cloneUrl: remote }),
     listFiles: async () => [],
-    getFile: async () => null,
+    getFile: async (_r, path) => (path === ".github/issueorchestrator.yml" ? config : null),
     findPullRequest: async () => null,
     createPullRequest: async () => ({ number: 7, url: "u" }),
     getPullRequest: async (_r, n) => ({
@@ -129,6 +129,27 @@ describe("fix flow", () => {
     expect(replies).toHaveLength(1);
     expect(replies[0]).toMatchObject({ commentId: 55 });
     expect(replies[0]!.body).toMatch(/Pushed an update to `issueorchestrator\/4`[\s\S]*Switched the greeting/);
+  });
+
+  it("runs with the fix step's settings, not the build step's", async () => {
+    const { github, replies } = fakeGitHub(
+      {},
+      `
+model: shared
+prompts: { build: Build it well., fix: Fix it fast. }
+steps:
+  build: { model: big, maxIterations: 9 }
+  fix: { model: small, maxIterations: 1, allowedCommands: [git status] }
+`,
+    );
+    const { rt, llm } = runtime([{ toolCalls: [{ name: "list_files", input: {} }] }]);
+    await handleEvent(rt, github, reviewComment);
+
+    expect(llm.requests.map((r) => r.model)).toEqual(["small"]);
+    const task = llm.requests[0]!.messages[0]!;
+    expect(task.role === "user" && task.content).toMatch(/- git status[^]*Fix it fast\./);
+    expect(task.role === "user" && task.content).not.toContain("Build it well.");
+    expect(replies[0]!.body).toMatch(/hit the iteration limit/);
   });
 
   it("answers a /fix in the PR conversation with a PR comment", async () => {

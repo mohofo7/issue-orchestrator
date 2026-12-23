@@ -332,6 +332,9 @@ function configSection(repo: Repo, file: RepoFile | null, viaPullRequest: () => 
           }
           const next = updateYaml(text, result.config);
           if (next === text) throw new Error("Nothing changed.");
+          // The file can hold settings this form doesn't show, such as a step that uses a server removed here.
+          const check = parseRepoConfig(next);
+          if (!check.ok) throw new Error(`Nothing was saved. The file would have a problem: ${check.error}`);
           const saved = await repo.save(
             REPO_CONFIG_PATH,
             next,

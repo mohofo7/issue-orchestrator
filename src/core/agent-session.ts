@@ -73,7 +73,9 @@ export async function runAgentSession(ctx: CommandContext, options: SessionOptio
   const info = await github.getRepoInfo(event.repo);
   if (options.branch === info.defaultBranch) throw new Error("Refusing to push to the default branch.");
 
-  const skills = await trace.span("load_skills", () => loadSkills(github, event.repo, info.defaultBranch));
+  const skills = await trace.span("load_skills", () =>
+    loadSkills(github, event.repo, info.defaultBranch, config.skills),
+  );
   const servers = mcpServers(ctx);
   const token = await github.getToken();
   const workspace: Workspace = await trace.span("create_workspace", () =>

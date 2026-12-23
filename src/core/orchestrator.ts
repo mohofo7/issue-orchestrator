@@ -1,4 +1,4 @@
-import { defaultRepoConfig, parseRepoConfig, REPO_CONFIG_PATH } from "../config/repo-config.js";
+import { configForStep, defaultRepoConfig, parseRepoConfig, REPO_CONFIG_PATH } from "../config/repo-config.js";
 import type { McpCredentials } from "../config/mcp-credentials.js";
 import type { GitHubClient } from "../github/client.js";
 import type { AgentTool } from "../agent/tools.js";
@@ -41,8 +41,8 @@ export async function handleEvent(
     // If it's invalid, match with defaults so we can tell the user about it.
     const configText = await github.getFile(event.repo, REPO_CONFIG_PATH);
     const parsed = parseRepoConfig(configText);
-    const config = parsed.ok ? parsed.config : defaultRepoConfig;
-    const command = runtime.commands.find((c) => c.matches(event, config));
+    const repoConfig = parsed.ok ? parsed.config : defaultRepoConfig;
+    const command = runtime.commands.find((c) => c.matches(event, repoConfig));
     if (!command) return;
 
     if (!(await canTrigger(github, event))) {
@@ -59,6 +59,7 @@ export async function handleEvent(
       return;
     }
 
+    const config = configForStep(repoConfig, command.name);
     const model = config.model ?? runtime.defaultModel;
     const trace = await runtime.tracer.startTrace(`issueorchestrator.${command.name}`, { ...where, model });
     log.info("running command", { ...where, command: command.name, model });

@@ -15,6 +15,13 @@ ignorePaths:
   - "docs/**"
 prompts:
   spec: Prefer small, incremental changes.
+# Settings for one step (spec, build or fix). They replace the ones above in that step.
+# steps:
+#   spec:
+#     model: claude-haiku-5-5
+#   build:
+#     model: claude-opus-5-5
+#     maxCostUsd: 5
 # Remote MCP tools for the agent, in Action mode. Credentials go in the workflow's mcp-credentials input.
 # mcpServers:
 #   docs:

@@ -20,6 +20,37 @@ export const ALWAYS_IGNORED = [
   "**/node_modules/**",
 ];
 
+const model = z.string().min(1);
+/** Glob patterns the agent never reads, on top of the built-in secret patterns. */
+const ignorePaths = z.array(z.string().min(1));
+/** Shell commands the agent may run, matched exactly (for example "npm test"). */
+const allowedCommands = z.array(z.string().min(1)).max(20);
+const commandTimeoutSeconds = z.number().int().min(10).max(1800);
+const maxIterations = z.number().int().min(1).max(100);
+const maxTokensPerRun = z.number().int().min(10_000).max(5_000_000);
+const maxCostUsd = z.number().positive().max(50);
+
+/** The spec step is a single model call without tools, so it has no limits or commands to set. */
+const specStep = z.object({ model, ignorePaths }).partial().strict().prefault({});
+
+const agentStep = z
+  .object({
+    model,
+    ignorePaths,
+    allowedCommands,
+    commandTimeoutSeconds,
+    maxIterations,
+    maxTokensPerRun,
+    maxCostUsd,
+    /** Names from the top-level `mcpServers`. All of them when not set. */
+    mcpServers: z.array(z.string().min(1)),
+    /** Names of skills in .github/skills. All of them when not set. */
+    skills: z.array(z.string().min(1)),
+  })
+  .partial()
+  .strict()
+  .prefault({});
+
 /**
  * Per-repo settings, read from .github/issueorchestrator.yml in the target repo.
  * Every field has a safe default, so a repo with no file works.
@@ -28,7 +59,7 @@ export const ALWAYS_IGNORED = [
 export const repoConfigSchema = z
   .object({
     /** Model name for the configured provider. Defaults to the server's model. */
-    model: z.string().min(1).optional(),
+    model: model.optional(),
     /** Labels and commands that trigger IssueOrchestrator. */
     triggers: z
       .object({
@@ -37,19 +68,19 @@ export const repoConfigSchema = z
       })
       .strict()
       .prefault({}),
-    /** Shell commands the agent may run, matched exactly (for example "npm test"). */
-    allowedCommands: z.array(z.string().min(1)).max(20).default([]),
-    commandTimeoutSeconds: z.number().int().min(10).max(1800).default(300),
-    maxIterations: z.number().int().min(1).max(100).default(25),
-    maxTokensPerRun: z.number().int().min(10_000).max(5_000_000).default(1_000_000),
-    maxCostUsd: z.number().positive().max(50).default(2),
-    /** Glob patterns the agent never reads, on top of the built-in secret patterns. */
-    ignorePaths: z.array(z.string().min(1)).default([]),
+    allowedCommands: allowedCommands.default([]),
+    commandTimeoutSeconds: commandTimeoutSeconds.default(300),
+    maxIterations: maxIterations.default(25),
+    maxTokensPerRun: maxTokensPerRun.default(1_000_000),
+    maxCostUsd: maxCostUsd.default(2),
+    ignorePaths: ignorePaths.default([]),
     /** Extra instructions added to the built-in prompts. */
     prompts: z
       .object({
         spec: z.string().max(4000).optional(),
         build: z.string().max(4000).optional(),
+        /** Defaults to the build instructions. */
+        fix: z.string().max(4000).optional(),
       })
       .strict()
       .prefault({}),
@@ -71,14 +102,47 @@ export const repoConfigSchema = z
           .strict(),
       )
       .default({}),
+    /** Settings for one step. Each one replaces the top-level setting of the same name in that step. */
+    steps: z.object({ spec: specStep, build: agentStep, fix: agentStep }).strict().prefault({}),
   })
-  .strict();
+  .strict()
+  .superRefine((config, ctx) => {
+    for (const step of ["build", "fix"] as const) {
+      const unknown = config.steps[step].mcpServers?.filter((name) => !Object.hasOwn(config.mcpServers, name));
+      if (unknown?.length) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["steps", step, "mcpServers"],
+          message: `Not listed in mcpServers: ${unknown.join(", ")}.`,
+        });
+      }
+    }
+  });
 
 /** What a person writes in the file: every field may be missing. */
 export type RepoConfigInput = z.input<typeof repoConfigSchema>;
 export type RepoConfig = z.infer<typeof repoConfigSchema>;
 
+/** The settings one step runs with. */
+export type StepConfig = RepoConfig & {
+  /** The only skills the agent may load. All of them when not set. */
+  skills?: string[];
+};
+
 export const defaultRepoConfig: RepoConfig = repoConfigSchema.parse({});
+
+/** Applies a step's own settings over the shared ones. Commands from plugins have no step, so they get the shared ones. */
+export function configForStep(config: RepoConfig, step: string): StepConfig {
+  if (!Object.hasOwn(config.steps, step)) return config;
+  const { mcpServers, ...own }: RepoConfig["steps"]["build"] = config.steps[step as keyof RepoConfig["steps"]];
+  return {
+    ...config,
+    ...own,
+    mcpServers: mcpServers
+      ? Object.fromEntries(Object.entries(config.mcpServers).filter(([name]) => mcpServers.includes(name)))
+      : config.mcpServers,
+  };
+}
 
 export type ParsedRepoConfig = { ok: true; config: RepoConfig } | { ok: false; error: string };
 

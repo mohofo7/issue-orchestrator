@@ -121,6 +121,13 @@ describe("handleEvent", () => {
     expect(vi.mocked(llm.generate).mock.calls[0]![0].model).toBe("claude-opus-5-5");
   });
 
+  it("prefers the model set for the step", async () => {
+    const { github } = fakeGitHub({ config: "model: shared\nsteps:\n  spec:\n    model: claude-haiku-5-5" });
+    const llm = fakeLlm();
+    await handleEvent(runtime(llm), github, labeled());
+    expect(vi.mocked(llm.generate).mock.calls[0]![0].model).toBe("claude-haiku-5-5");
+  });
+
   it("explains an invalid config instead of running", async () => {
     const { github, comments } = fakeGitHub({ config: "maxIterations: 9999" });
     const llm = fakeLlm();

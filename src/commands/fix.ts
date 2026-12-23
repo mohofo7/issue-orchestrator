@@ -52,7 +52,7 @@ export const fixCommand: Command = {
         request: parseFixRequest(event.body) ?? "",
         location: isReviewComment ? { path: event.path, line: event.line, diffHunk: event.diffHunk } : undefined,
         allowedCommands: config.allowedCommands,
-        extraInstructions: config.prompts.build,
+        extraInstructions: config.prompts.fix ?? config.prompts.build,
       }),
       commitTitle: `IssueOrchestrator: address review on #${prNumber}`,
     });

@@ -15,6 +15,7 @@
 - **Observable.** Each run is a [Langfuse](https://langfuse.com) trace: every step, tool call and model call, with tokens, cost, latency and errors.
 - **Your models.** Claude (default `claude-sonnet-5-5`), OpenAI, or any OpenAI-compatible server (OpenRouter, Ollama, vLLM...).
 - **Runs where you want.** As a GitHub Action with no server, or as a GitHub App on any host (Docker, Fly.io, Railway, a VPS).
+- **Settings per step.** Use a small model for specs and a strong one for builds, each with its own limits, commands, skills and MCP servers.
 - **Settings page.** Edit config, prompts, skills and MCP servers from [a page on GitHub](https://mohofo7.github.io/issue-orchestrator/). Every save is a commit in your repo.
 - **Pluggable.** Swap the model provider, sandbox, tracer, agent tools or commands with small plugins.
 
@@ -190,15 +191,38 @@ ignorePaths: # never read or committed, on top of .env*, *.pem, .git
 prompts:
   spec: Prefer small, incremental changes.
   build: Use the existing test helpers in test/utils.
+  fix: Change only what the reviewer asked for. # default: the build instructions
 mcpServers: # remote tools, Action mode only; none by default
   docs:
     url: https://mcp.example.com/mcp
     tools: [search_docs]
+steps: # settings for one step; see below
+  spec:
+    model: claude-haiku-5-5
+  build:
+    model: claude-opus-5-5
+    maxCostUsd: 5
+  fix:
+    maxIterations: 10
+    mcpServers: []
 ```
 
 The file is always read from the default branch, so a pull request can't change the settings of its own run.
 
 The file is validated with Zod. Unknown keys and out-of-range limits are rejected with an error comment on the issue, so a typo never fails silently. Commands run without a shell, so pipes, `&&` and inline env vars don't work: list each command on its own line.
+
+### Settings per step
+
+The top-level settings apply to every step. Anything under `steps.spec`, `steps.build` or `steps.fix` replaces the setting of the same name in that step only. Lists are replaced too, not merged, so repeat any shared `ignorePaths` the step still needs.
+
+| Setting                                                                                                | `spec` | `build` | `fix` |
+| ------------------------------------------------------------------------------------------------------ | ------ | ------- | ----- |
+| `model`, `ignorePaths`                                                                                 | yes    | yes     | yes   |
+| `allowedCommands`, `commandTimeoutSeconds`, `maxIterations`, `maxTokensPerRun`, `maxCostUsd`           |        | yes     | yes   |
+| `mcpServers`: names of the servers the step may use (default: all listed under top-level `mcpServers`) |        | yes     | yes   |
+| `skills`: names of the skills the step may load (default: all)                                         |        | yes     | yes   |
+
+The spec step is a single model call with no tools, so the run limits don't apply to it. Instructions per step go under `prompts`. All steps use the same provider and API key.
 
 ## Skills
 
