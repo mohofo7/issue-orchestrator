@@ -11,6 +11,7 @@ export interface Issue {
 export interface SubIssue {
   number: number;
   body: string;
+  closed: boolean;
 }
 
 export type Permission = "admin" | "write" | "read" | "none";
@@ -75,6 +76,8 @@ export interface GitHubClient {
   listFiles(repo: RepoRef, ref: string): Promise<string[]>;
   /** File text at `ref`, or null when the file doesn't exist. */
   getFile(repo: RepoRef, path: string, ref?: string): Promise<string | null>;
+  /** Messages of the latest 100 commits on a branch, or null when it doesn't exist. */
+  listCommitMessages(repo: RepoRef, branch: string): Promise<string[] | null>;
   /** The open PR from `head` (a branch in the same repo), if any. */
   findPullRequest(repo: RepoRef, head: string): Promise<PullRequestRef | null>;
   createPullRequest(
@@ -158,6 +161,21 @@ export function createGitHubClient(octokit: OctokitLike, getToken: () => Promise
         if (data.length < 100) break;
       }
       return comments;
+    },
+
+    async listCommitMessages({ owner, repo }, branch) {
+      try {
+        const { data } = await octokit.request("GET /repos/{owner}/{repo}/commits", {
+          owner,
+          repo,
+          sha: branch,
+          per_page: 100,
+        });
+        return (data as { commit: { message: string } }[]).map((c) => c.commit.message);
+      } catch (err) {
+        if (isNotFound(err)) return null;
+        throw err;
+      }
     },
 
     async findPullRequest({ owner, repo }, head) {
@@ -294,9 +312,10 @@ export function createGitHubClient(octokit: OctokitLike, getToken: () => Promise
         issue_number: parentNumber,
         per_page: 100,
       });
-      return (data as { number: number; body?: string | null }[]).map(({ number, body }) => ({
+      return (data as { number: number; body?: string | null; state: string }[]).map(({ number, body, state }) => ({
         number,
         body: body ?? "",
+        closed: state === "closed",
       }));
     },
 
@@ -313,7 +332,7 @@ export function createGitHubClient(octokit: OctokitLike, getToken: () => Promise
         body,
         parent_issue_id: parent.id, // the id, not the number
       });
-      return { number: data.number, body };
+      return { number: data.number, body, closed: false };
     },
 
     async createComment({ owner, repo }, issueNumber, body) {

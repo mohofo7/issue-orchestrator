@@ -48,7 +48,7 @@ function proposeSplitTool(save: (issues: ProposedIssue[]) => void): AgentTool<ty
   };
 }
 
-/** `/split` comment on an issue: propose smaller issues in a comment. `/approve` then creates them. */
+/** `/split` comment on an issue: propose smaller issues in a comment. `/approve` creates them, `/approve all` builds them. */
 export const splitCommand: Command = {
   name: "split",
 
@@ -108,8 +108,11 @@ export const splitCommand: Command = {
           formatIssues(issues),
           "",
           "---",
-          "To create these as sub-issues, comment `/approve`. You can edit this comment first, or comment `/split` with what to change.",
-          `To build the whole issue in one pull request instead, add the \`${config.triggers.buildLabel}\` label.`,
+          "To go ahead, comment one of these here:",
+          "- `/approve all` to have every part done in order, in one draft PR. Each part can use the full cost limit of a build.",
+          "- `/approve` to create these as sub-issues, and start each one yourself.",
+          "",
+          "You can edit this comment first, or comment `/split` with what to change.",
           "",
           footer,
         ]
