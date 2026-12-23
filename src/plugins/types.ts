@@ -119,7 +119,8 @@ export interface ExecResult {
 
 /**
  * An isolated checkout of a repository that the agent can work in.
- * `exec` takes an argv array and never goes through a shell.
+ * `exec` takes an argv array and never goes through a shell. Its `env` is added
+ * to the variables the sandbox itself sets.
  */
 export interface Workspace {
   readonly dir: string;
@@ -158,6 +159,8 @@ export interface CommandContext {
   tools: AgentTool<any>[];
   /** Credentials for MCP servers, by address or command. Not set when MCP servers are off (server mode). */
   mcpCredentials?: McpCredentials;
+  /** Extra environment variables for allowed commands, chosen by the operator. */
+  commandEnv?: Record<string, string>;
   trace: Trace;
   log: Logger;
 }

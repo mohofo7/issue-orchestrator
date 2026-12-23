@@ -46,6 +46,12 @@ inputs:
       or "<command line> <VARIABLE>=<value>" for one the Action starts, for example "npx -y docs-mcp@1.2.3 API_KEY=<secret>".
       A credential only goes to its own address or command.
     required: false
+  command-env:
+    description: >-
+      Comma-separated names of environment variables to pass to the commands that the repo allows, for example
+      "JAVA_HOME,DATABASE_URL". Set their values with "env" in the workflow. By default, commands get only PATH and a few
+      fixed variables.
+    required: false
   sandbox:
     description: Where the build agent runs.
     default: local
