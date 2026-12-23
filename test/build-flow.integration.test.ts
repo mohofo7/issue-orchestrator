@@ -51,7 +51,7 @@ function fakeGitHub(comments: Comment[] = [], config: string | null = null, file
     getPermission: async () => "write",
     getRepoInfo: async () => ({ defaultBranch: "main", cloneUrl: remote }),
     listFiles: async () => Object.keys(files),
-    getFile: async (_r, path) => (path === ".github/issueorchestrator.yml" ? config : (files[path] ?? null)),
+    getFile: async (_r, path) => (path === ".orchestrator/config.yml" ? config : (files[path] ?? null)),
     findPullRequest: async () => null,
     createPullRequest: async (_r, pr) => {
       prs.push(pr);
@@ -200,7 +200,7 @@ describe("skills and MCP servers", () => {
   afterEach(() => mcp.close());
 
   const skill = "---\nname: greetings\ndescription: When changing greetings\n---\nAlways say Ahoy.\n";
-  const skillFile = ".github/skills/greetings/SKILL.md";
+  const skillFile = ".orchestrator/skills/greetings/SKILL.md";
 
   it("gives the agent the repo's skills and only the allowed MCP tools", async () => {
     const { github } = fakeGitHub([], config, { [skillFile]: skill, "docs/SKILL.md": "not a skill" });
@@ -250,7 +250,7 @@ describe("skills and MCP servers", () => {
   });
 
   it("limits a step to the skills it lists", async () => {
-    const files = { [skillFile]: skill, ".github/skills/other/SKILL.md": skill };
+    const files = { [skillFile]: skill, ".orchestrator/skills/other/SKILL.md": skill };
     const { github } = fakeGitHub([], "steps: { build: { skills: [greetings] } }", files);
     const { rt, llm } = runtime([{ text: "done" }]);
     await handleEvent(rt, github, approve);

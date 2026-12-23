@@ -53,7 +53,7 @@ function fakeGitHub(opts: { config?: string; permission?: Permission; state?: st
     getPermission: async () => opts.permission ?? "write",
     getRepoInfo: async () => ({ defaultBranch: "main", cloneUrl: remote }),
     listFiles: async () => [],
-    getFile: async (_r, path) => (path === ".github/issueorchestrator.yml" ? (opts.config ?? null) : null),
+    getFile: async (_r, path) => (path === ".orchestrator/config.yml" ? (opts.config ?? null) : null),
     findPullRequest: async () => null,
     createPullRequest: async () => ({ number: 7, url: "u" }),
     getPullRequest: async (_r, n) => ({

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseMcpCredentials } from "../src/config/mcp-credentials.js";
-import { formatSkill, parseSkill } from "../src/config/skill-file.js";
+import { parseSkill } from "../src/config/skill-file.js";
 import { configForStep, defaultRepoConfig, parseRepoConfig } from "../src/config/repo-config.js";
 
 describe("parseRepoConfig", () => {
@@ -118,12 +118,13 @@ describe("parseMcpCredentials", () => {
 });
 
 describe("skill files", () => {
-  it("round-trips, and keeps fields it doesn't know", () => {
-    const old = "---\nname: x\ndescription: old\nlicense: MIT\n---\n\nOld body\n";
-    const skill = { name: "tests", description: 'Use: "always"', body: "# Hi\n\n---\n\ntext" };
-    const text = formatSkill(skill, old);
-    expect(parseSkill("tests", text)).toEqual(skill);
-    expect(text).toContain("license: MIT");
+  it("reads a skill file and requires a description", () => {
+    const text = '---\nname: x\ndescription: "Use: always"\nlicense: MIT\n---\n\n# Hi\n\n---\n\ntext\n';
+    expect(parseSkill("tests", text)).toEqual({
+      name: "tests",
+      description: "Use: always",
+      body: "# Hi\n\n---\n\ntext",
+    });
     expect(() => parseSkill("tests", "---\nname: x\n---\nbody")).toThrow(/description/);
   });
 });

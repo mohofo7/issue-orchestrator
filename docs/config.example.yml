@@ -1,4 +1,4 @@
-# Copy to .github/issueorchestrator.yml in your repo. Every field is optional.
+# Copy to .orchestrator/config.yml in your repo. Every field is optional.
 model: claude-sonnet-5-5
 triggers:
   specLabel: ai:spec
