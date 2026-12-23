@@ -8,7 +8,7 @@ describe("parseRepoConfig", () => {
     expect(parseRepoConfig(null)).toEqual({ ok: true, config: defaultRepoConfig });
     expect(parseRepoConfig("  \n")).toEqual({ ok: true, config: defaultRepoConfig });
     expect(defaultRepoConfig).toMatchObject({
-      triggers: { specLabel: "ai:spec", buildLabel: "ai:build" },
+      triggers: { specLabel: "ai:spec", buildLabel: "ai:build", autoReview: false },
       allowedCommands: [],
       maxIterations: 25,
       maxCostUsd: 2,
@@ -26,7 +26,7 @@ maxCostUsd: 0.5
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.config.model).toBe("claude-opus-5-5");
-    expect(result.config.triggers).toEqual({ specLabel: "needs-spec", buildLabel: "ai:build" });
+    expect(result.config.triggers).toEqual({ specLabel: "needs-spec", buildLabel: "ai:build", autoReview: false });
     expect(result.config.allowedCommands).toEqual(["npm test", "npm run lint"]);
     expect(result.config.maxIterations).toBe(25);
   });
@@ -90,9 +90,10 @@ steps:
       return result.ok ? "" : result.error;
     };
     expect(error("steps: { spec: { maxIterations: 5 } }")).toMatch(/maxIterations/);
+    expect(error("steps: { deploy: {} }")).toMatch(/deploy/);
+    expect(error("steps: { review: { allowedCommands: [npm test] } }")).toMatch(/allowedCommands/);
     expect(error("steps: { spec: { cache: 1h } }")).toMatch(/cache/);
     expect(error("effort: extreme")).toMatch(/effort/);
-    expect(error("steps: { review: {} }")).toMatch(/review/);
     expect(error("steps: { build: { maxCostUsd: 500 } }")).toMatch(/maxCostUsd/);
     expect(error("steps: { fix: { mcpServers: [docs] } }")).toMatch(/Not listed in mcpServers: docs/);
   });

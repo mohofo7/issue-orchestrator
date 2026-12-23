@@ -1,6 +1,6 @@
 # IssueOrchestrator
 
-**An open-source AI coding teammate for GitHub.** Label an issue and IssueOrchestrator writes a spec. Approve it and IssueOrchestrator opens a draft PR. Ask for changes with `/fix`. Every run is traced, with tokens and cost.
+**An open-source AI coding teammate for GitHub.** Label an issue and IssueOrchestrator writes a spec. Approve it and IssueOrchestrator opens a draft PR. Ask for changes with `/fix`, or for a code review with `/review`. Every run is traced, with tokens and cost.
 
 [![CI](https://github.com/mohofo7/issue-orchestrator/actions/workflows/ci.yml/badge.svg)](https://github.com/mohofo7/issue-orchestrator/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -12,6 +12,7 @@
 - **Spec first.** Add the `ai:spec` label and IssueOrchestrator comments with a goal, approach, files to change, acceptance criteria and risks.
 - **Draft PRs, never pushes to main.** `/approve` makes it implement the spec in an isolated checkout, run your tests, and open a **draft** PR.
 - **Review loop.** Start a review comment with `/fix` and it pushes a new commit and replies in the thread.
+- **Code review.** Comment `/review` on any pull request, or turn on `autoReview` to get a review with inline comments on every new one.
 - **Observable.** Each run is a [Langfuse](https://langfuse.com) trace: every step, tool call and model call, with tokens, cost, latency and errors.
 - **Your models.** Claude (default `claude-sonnet-5-5`), OpenAI, or any OpenAI-compatible server (OpenRouter, Ollama, vLLM...).
 - **Runs where you want.** As a GitHub Action with no server, or as a GitHub App on any host (Docker, Fly.io, Railway, a VPS).
@@ -42,8 +43,18 @@
 | Add the `ai:spec` label to an issue       | Reads the issue and the relevant files, then comments with a spec                                                                                             |
 | Comment `/approve` (or add `ai:build`)    | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR |
 | Start a PR review comment with `/fix ...` | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                           |
+| Comment `/review` on any open PR          | Reads the change and the code around it, then posts a review with inline comments. Text after `/review` tells it what to focus on                             |
+| Open a PR, with `autoReview` on           | The same review, without asking                                                                                                                               |
 
 Only people with write access to the repo can trigger it. Every comment ends with the model, tokens, cost, duration and a trace link.
+
+### Automatic reviews
+
+Set `autoReview: true` under `triggers` in the [configuration](#configuration) to review every new pull request once, when it opens, drafts included. In Action mode, also add the `pull_request` trigger to the workflow, as shown below. Comment `/review` to get another review after new commits.
+
+Two kinds of pull request are left out, because they would let people without write access spend your model budget: those from forks, and those opened by bots such as Dependabot. Comment `/review` on them instead. Draft PRs that IssueOrchestrator opens are reviewed.
+
+A review is always a plain comment: it never approves, requests changes or blocks a merge.
 
 ## Quick start: GitHub Action
 
@@ -62,6 +73,8 @@ on:
     types: [created]
   pull_request_review_comment:
     types: [created]
+  # pull_request:       # only for automatic reviews
+  #   types: [opened]
 permissions:
   contents: write
   issues: write
@@ -101,16 +114,16 @@ Run IssueOrchestrator as your own GitHub App on any server. Comments come from y
 
 Open this link, replace the webhook URL with your server's address, and create the app. It pre-fills the minimal permissions and events:
 
-[**Register IssueOrchestrator as a GitHub App**](https://github.com/settings/apps/new?name=IssueOrchestrator&url=https://github.com/mohofo7/issue-orchestrator&webhook_active=true&webhook_url=https://YOUR-HOST/api/github/webhooks&contents=write&issues=write&pull_requests=write&metadata=read&events[]=issues&events[]=issue_comment&events[]=pull_request_review_comment)
+[**Register IssueOrchestrator as a GitHub App**](https://github.com/settings/apps/new?name=IssueOrchestrator&url=https://github.com/mohofo7/issue-orchestrator&webhook_active=true&webhook_url=https://YOUR-HOST/api/github/webhooks&contents=write&issues=write&pull_requests=write&metadata=read&events[]=issues&events[]=issue_comment&events[]=pull_request_review_comment&events[]=pull_request)
 
 | Permission    | Access         | Why                                                    |
 | ------------- | -------------- | ------------------------------------------------------ |
 | Contents      | Read and write | Clone the repo and push `issueorchestrator/*` branches |
 | Issues        | Read and write | Read issues, post specs and replies                    |
-| Pull requests | Read and write | Open draft PRs, reply to review comments               |
+| Pull requests | Read and write | Open draft PRs, post reviews, reply to review comments |
 | Metadata      | Read           | Required by GitHub                                     |
 
-Events: **Issues**, **Issue comment**, **Pull request review comment**.
+Events: **Issues**, **Issue comment**, **Pull request review comment**, **Pull request** (for automatic reviews).
 
 Then:
 
@@ -182,6 +195,7 @@ cache: 5m # 5m, 1h or off
 triggers:
   specLabel: ai:spec
   buildLabel: ai:build
+  autoReview: false # true reviews every new pull request
 allowedCommands: # exact commands the agent may run; none by default
   - npm ci
   - npm test
@@ -196,6 +210,7 @@ prompts:
   spec: Prefer small, incremental changes.
   build: Use the existing test helpers in test/utils.
   fix: Change only what the reviewer asked for. # default: the build instructions
+  review: Check that new endpoints have an auth test.
 mcpServers: # remote tools, Action mode only; none by default
   docs:
     url: https://mcp.example.com/mcp
@@ -211,6 +226,8 @@ steps: # settings for one step; see below
   fix:
     maxIterations: 10
     mcpServers: []
+  review:
+    maxCostUsd: 0.5
 ```
 
 The file is always read from the default branch, so a pull request can't change the settings of its own run.
@@ -228,16 +245,17 @@ If a model doesn't accept a setting, the run stops with the provider's error in 
 
 ### Settings per step
 
-The top-level settings apply to every step. Anything under `steps.spec`, `steps.build` or `steps.fix` replaces the setting of the same name in that step only. Lists are replaced too, not merged, so repeat any shared `ignorePaths` the step still needs.
+The top-level settings apply to every step. Anything under `steps.spec`, `steps.build`, `steps.fix` or `steps.review` replaces the setting of the same name in that step only. Lists are replaced too, not merged, so repeat any shared `ignorePaths` the step still needs.
 
-| Setting                                                                                                | `spec` | `build` | `fix` |
-| ------------------------------------------------------------------------------------------------------ | ------ | ------- | ----- |
-| `model`, `effort`, `thinking`, `maxOutputTokens`, `ignorePaths`                                        | yes    | yes     | yes   |
-| `cache`, `allowedCommands`, `commandTimeoutSeconds`, `maxIterations`, `maxTokensPerRun`, `maxCostUsd`  |        | yes     | yes   |
-| `mcpServers`: names of the servers the step may use (default: all listed under top-level `mcpServers`) |        | yes     | yes   |
-| `skills`: names of the skills the step may load (default: all)                                         |        | yes     | yes   |
+| Setting                                                                                                | `spec` | `build` | `fix` | `review` |
+| ------------------------------------------------------------------------------------------------------ | ------ | ------- | ----- | -------- |
+| `model`, `effort`, `thinking`, `maxOutputTokens`, `ignorePaths`                                        | yes    | yes     | yes   | yes      |
+| `cache`, `maxIterations`, `maxTokensPerRun`, `maxCostUsd`                                              |        | yes     | yes   | yes      |
+| `allowedCommands`, `commandTimeoutSeconds`                                                             |        | yes     | yes   |          |
+| `mcpServers`: names of the servers the step may use (default: all listed under top-level `mcpServers`) |        | yes     | yes   |          |
+| `skills`: names of the skills the step may load (default: all)                                         |        | yes     | yes   | yes      |
 
-The spec step is a single model call with no tools, so the run limits and `cache` don't apply to it. Instructions per step go under `prompts`. All steps use the same provider and API key.
+The spec step is a single model call with no tools, so the run limits and `cache` don't apply to it. The review step only reads code, so it has no commands or MCP servers. Instructions per step go under `prompts`. All steps use the same provider and API key.
 
 ## Skills
 
@@ -252,7 +270,7 @@ description: When a change needs a database migration.
 Create the file with `npm run migrate:new`. Never edit a migration that is already merged.
 ```
 
-During builds and `/fix`, the agent sees each skill's name and description, and calls `load_skill` to read the rest. This is the [Agent Skills](https://agentskills.io) layout, so other coding agents can use the same files. IssueOrchestrator reads only `SKILL.md`, not other files in the folder.
+During builds, `/fix` and reviews, the agent sees each skill's name and description, and calls `load_skill` to read the rest. This is the [Agent Skills](https://agentskills.io) layout, so other coding agents can use the same files. IssueOrchestrator reads only `SKILL.md`, not other files in the folder.
 
 ## MCP servers
 
@@ -306,7 +324,7 @@ Every moving part is a small interface in [`src/plugins/types.ts`](src/plugins/t
 | Sandbox         | `local` (temp dir on the host)                                                 | Docker with `--network none`, E2B, Firecracker |
 | Tracer          | `none`, `langfuse`                                                             | OpenTelemetry, Datadog                         |
 | Agent tool      | `read_file`, `write_file`, `list_files`, `search`, `run_command`, `load_skill` | Code search, docs lookup                       |
-| Command         | `spec`, `build`, `fix`                                                         | `/explain`, `/test`, triage on new issues      |
+| Command         | `spec`, `build`, `fix`, `review`                                               | `/explain`, `/test`, triage on new issues      |
 
 A plugin is an npm package with a default export:
 
@@ -350,9 +368,13 @@ flowchart LR
   C -->|ai:spec| SP[Spec]
   C -->|/approve, ai:build| B[Build]
   C -->|/fix| F[Fix]
+  C -->|/review, new PR| R[Review]
   B --> SE[Agent session]
   F --> SE
   SE --> SB[Sandbox workspace]
+  R --> SB
+  R -->|read-only| L
+  R --> GH
   SE --> L[Agent loop<br/>iteration, token, cost limits]
   L <--> M[LLM provider]
   L <--> T[Tools]
@@ -371,7 +393,7 @@ src/
   entry/          server.ts (any host), action.ts (GitHub Action)
   server.ts       HTTP server + webhook routing
   core/           events, orchestrator, agent session, git, repo context, comments
-  commands/       spec, build, fix
+  commands/       spec, build, fix, review
   agent/          the agent loop, its tools, skills and MCP
   llm/            anthropic, openai, pricing
   sandbox/        local sandbox and process runner
@@ -390,6 +412,7 @@ site/             the settings page (static, no framework)
 - **Exact-match command allowlist with no shell.** Less flexible than shell scripts, but there's nothing to inject into. If a repo needs a pipeline, it can add a script to `package.json` and allow that.
 - **Plain push, never force.** A second `/approve` refuses if the branch exists, and `/fix` adds commits on top. Nobody's work on an IssueOrchestrator branch is ever overwritten.
 - **Spec as a checkpoint.** Building starts from the spec a human approved, so expensive agent runs only happen after a cheap review step. Only specs posted by a bot count, so a planted comment can't steer the build.
+- **Reviews read, they don't run.** A review gets the diff and a read-only checkout. It could catch more by running the tests, but a pull request can come from anyone, and your CI already runs them.
 - **Local sandbox by default.** A temp clone on the host needs no setup and works in the Action, where the runner is already a throwaway VM. On a shared server it's weaker isolation, which is why the sandbox is a plugin point.
 - **Cost estimates are approximate.** Costs come from a small built-in price table. Unknown models (most OpenAI-compatible ones) show tokens but no cost, and the cost limit can't apply to them, though the token limit still does.
 - **No database.** All state lives on GitHub: labels, comments, branches, PRs and settings files. That keeps self-hosting to one container, and every settings change has an author, a diff and a revert button.
@@ -401,11 +424,12 @@ site/             the settings page (static, no framework)
 - **Who can trigger it:** only users with write or admin permission. Bots are ignored, which also prevents loops.
 - **Webhooks:** every delivery's HMAC signature is checked before anything runs.
 - **Permissions:** contents, issues and pull requests (write) and metadata (read). Nothing else.
+- **Reviews:** pull request code is read, never run, and the reviewing agent has no tool that writes, runs commands or reaches the network. Automatic reviews skip forks and bots, so opening a pull request from outside can't start a run.
 - **Branches:** only pushes to `issueorchestrator/<n>`, never the default branch, never force-pushes, and only opens draft PRs.
 - **Limits:** every run has hard limits on iterations, tokens and cost, and every command has a timeout that kills its whole process group.
 - **File access:** the agent's tools can't leave the checkout (`..`, absolute paths and symlinks out are rejected) and can't read or write `.git`, `.env*`, `*.pem`, `*.key`, IssueOrchestrator's own settings file or your `ignorePaths`. Those files are also never committed, even if a command creates them.
 - **Secrets:** API keys and tokens never go into prompts, comments, traces or logs. Commands run with a clean environment that holds none of IssueOrchestrator's secrets. The git token is passed per command and never written into the checkout.
-- **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, call the MCP tools you listed, and propose a draft PR that a human reviews.
+- **Prompt injection:** issue text, comments and code are marked as data in the prompts. The real protection is the design above: even a fully steered agent can only edit files in its checkout, run allowlisted commands, call the MCP tools you listed, and propose a draft PR that a human reviews. A steered review can only post a wrong comment, so don't treat a clean review as approval.
 - **MCP servers:** none by default, HTTPS only, and only the tools you list. A listed tool can receive repository content.
 - **Settings page:** its content security policy only allows connections to `api.github.com`. The token it asks for can't edit workflows or read secrets.
 - **Known limit:** the built-in `local` sandbox runs allowlisted commands on the host with network access. For repos where untrusted people can change the test scripts, run IssueOrchestrator in Action mode (a throwaway VM) or use a container sandbox plugin with networking off.

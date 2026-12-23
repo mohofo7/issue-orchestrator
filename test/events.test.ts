@@ -52,6 +52,36 @@ describe("toIssueOrchestratorEvent", () => {
   });
 });
 
+describe("pull requests", () => {
+  const opened = (headRepo: string | null, type = "User", action = "opened") =>
+    toIssueOrchestratorEvent("pull_request", {
+      action,
+      pull_request: {
+        number: 8,
+        head: { repo: headRepo && { full_name: headRepo } },
+        base: { repo: { full_name: "acme/demo" } },
+      },
+      repository,
+      sender: { login: "dana", type },
+    });
+
+  it("maps a new pull request", () => {
+    expect(opened("acme/demo")).toEqual({
+      kind: "pull_request_opened",
+      repo: { owner: "acme", repo: "demo" },
+      issueNumber: 8,
+      actor: { login: "dana", isBot: false },
+    });
+  });
+
+  it("ignores forks, deleted forks, bots and later pushes", () => {
+    expect(opened("mallory/demo")).toBeNull();
+    expect(opened(null)).toBeNull();
+    expect(opened("acme/demo", "Bot")).toBeNull();
+    expect(opened("acme/demo", "User", "synchronize")).toBeNull();
+  });
+});
+
 describe("review comments", () => {
   it("maps an inline review comment on a pull request", () => {
     const event = toIssueOrchestratorEvent("pull_request_review_comment", {

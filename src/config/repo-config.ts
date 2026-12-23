@@ -63,6 +63,9 @@ const agentStep = z
   .strict()
   .prefault({});
 
+/** The review step only reads code, so it has no commands or MCP servers to set. */
+const reviewStep = agentStep.unwrap().omit({ allowedCommands: true, commandTimeoutSeconds: true, mcpServers: true });
+
 /**
  * Per-repo settings, read from .github/issueorchestrator.yml in the target repo.
  * Every field has a safe default, so a repo with no file works.
@@ -81,6 +84,8 @@ export const repoConfigSchema = z
       .object({
         specLabel: z.string().min(1).default("ai:spec"),
         buildLabel: z.string().min(1).default("ai:build"),
+        /** Review every new pull request from a branch in this repo, not only when someone comments `/review`. */
+        autoReview: z.boolean().default(false),
       })
       .strict()
       .prefault({}),
@@ -97,6 +102,7 @@ export const repoConfigSchema = z
         build: z.string().max(4000).optional(),
         /** Defaults to the build instructions. */
         fix: z.string().max(4000).optional(),
+        review: z.string().max(4000).optional(),
       })
       .strict()
       .prefault({}),
@@ -119,7 +125,10 @@ export const repoConfigSchema = z
       )
       .default({}),
     /** Settings for one step. Each one replaces the top-level setting of the same name in that step. */
-    steps: z.object({ spec: specStep, build: agentStep, fix: agentStep }).strict().prefault({}),
+    steps: z
+      .object({ spec: specStep, build: agentStep, fix: agentStep, review: reviewStep.prefault({}) })
+      .strict()
+      .prefault({}),
   })
   .strict()
   .superRefine((config, ctx) => {

@@ -107,6 +107,8 @@ export const buildCommand: Command = {
           }),
       ));
     await github.createComment(repo, issueNumber, `Opened draft PR #${pr.number}: ${pr.url}\n\n${footer}`);
+    // GitHub starts no workflow for a PR opened with the workflow token, so announce it here, on behalf of who asked for the build.
+    return { kind: "pull_request_opened", repo, issueNumber: pr.number, actor: event.actor };
   },
 };
 
