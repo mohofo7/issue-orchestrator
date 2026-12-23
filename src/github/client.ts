@@ -46,6 +46,16 @@ export interface ReviewComment {
   body: string;
 }
 
+/** An inline comment that is already on a pull request. */
+export interface ReviewThreadComment {
+  isBot: boolean;
+  path: string;
+  /** Null when the line is no longer in the diff, or when the comment is on the whole file. */
+  line: number | null;
+  diffHunk: string;
+  body: string;
+}
+
 /** The small slice of the GitHub API that IssueOrchestrator uses. Easy to mock in tests. */
 export interface GitHubClient {
   getIssue(repo: RepoRef, issueNumber: number): Promise<Issue>;
@@ -71,7 +81,10 @@ export interface GitHubClient {
     prNumber: number,
     review: { commitSha: string; body: string; comments: ReviewComment[] },
   ): Promise<void>;
-  /** Replies in the thread of an inline review comment. */
+  getReviewComment(repo: RepoRef, commentId: number): Promise<ReviewThreadComment>;
+  /** The first comment of each unresolved review thread. */
+  listOpenReviewComments(repo: RepoRef, prNumber: number): Promise<ReviewThreadComment[]>;
+  /** Replies in the thread of an inline review comment. `commentId` must be the first comment of the thread. */
   replyToReviewComment(repo: RepoRef, prNumber: number, commentId: number, body: string): Promise<void>;
   /** Adds an 👀 reaction to show a comment was picked up. */
   acknowledge(repo: RepoRef, comment: { id: number; isReviewComment: boolean }): Promise<void>;
@@ -83,6 +96,34 @@ export interface GitHubClient {
 export interface OctokitLike {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   request: (route: string, params?: Record<string, unknown>) => Promise<{ data: any }>;
+}
+
+// Only GraphQL says which threads are resolved.
+// shortcut: reads the newest 100 threads, add paging if pull requests get more.
+const OPEN_THREADS_QUERY = `query ($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      reviewThreads(last: 100) {
+        nodes {
+          isResolved
+          comments(first: 1) { nodes { author { __typename } path line diffHunk body } }
+        }
+      }
+    }
+  }
+}`;
+
+interface ThreadNode {
+  isResolved: boolean;
+  comments: {
+    nodes: {
+      author: { __typename: string } | null;
+      path: string;
+      line: number | null;
+      diffHunk: string;
+      body: string;
+    }[];
+  };
 }
 
 function isNotFound(err: unknown): boolean {
@@ -169,6 +210,41 @@ export function createGitHubClient(octokit: OctokitLike, getToken: () => Promise
         body,
         comments: comments.map((c) => ({ ...c, side: "RIGHT" })),
       });
+    },
+
+    async getReviewComment({ owner, repo }, commentId) {
+      const { data } = await octokit.request("GET /repos/{owner}/{repo}/pulls/comments/{comment_id}", {
+        owner,
+        repo,
+        comment_id: commentId,
+      });
+      return {
+        isBot: data.user?.type === "Bot",
+        path: data.path,
+        line: data.line ?? null,
+        diffHunk: data.diff_hunk,
+        body: data.body,
+      };
+    },
+
+    async listOpenReviewComments({ owner, repo }, prNumber) {
+      const { data } = await octokit.request("POST /graphql", {
+        query: OPEN_THREADS_QUERY,
+        variables: { owner, repo, number: prNumber },
+      });
+      // GraphQL reports errors with status 200.
+      if (data.errors?.length) throw new Error(data.errors[0].message);
+      const threads: ThreadNode[] = data.data.repository.pullRequest.reviewThreads.nodes;
+      return threads
+        .filter((t) => !t.isResolved)
+        .flatMap((t) => t.comments.nodes)
+        .map(({ author, path, line, diffHunk, body }) => ({
+          isBot: author?.__typename === "Bot",
+          path,
+          line,
+          diffHunk,
+          body,
+        }));
     },
 
     async replyToReviewComment({ owner, repo }, prNumber, commentId, body) {

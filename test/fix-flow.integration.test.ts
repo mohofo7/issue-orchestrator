@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { builtinTools } from "../src/agent/tools.js";
 import { fixCommand, parseFixRequest } from "../src/commands/fix.js";
+import { FINDING_MARKER } from "../src/core/comments.js";
 import type { IssueOrchestratorEvent } from "../src/core/events.js";
 import { silentLogger } from "../src/core/logger.js";
 import { handleEvent } from "../src/core/orchestrator.js";
-import type { GitHubClient, PullRequest } from "../src/github/client.js";
+import type { GitHubClient, PullRequest, ReviewThreadComment } from "../src/github/client.js";
 import { localSandbox } from "../src/sandbox/local.js";
 import { noopTracer } from "../src/tracing/noop.js";
 import { scriptedLlm, type Step } from "./helpers/scripted-llm.js";
@@ -29,7 +30,7 @@ beforeEach(async () => {
   git(seed, "push", "-q", remote, "main", "main:issueorchestrator/4");
 });
 
-function fakeGitHub(pr: Partial<PullRequest> = {}, config: string | null = null) {
+function fakeGitHub(pr: Partial<PullRequest> = {}, config: string | null = null, found: ReviewThreadComment[] = []) {
   const replies: { commentId: number; body: string }[] = [];
   const comments: string[] = [];
   const reactions: number[] = [];
@@ -63,6 +64,11 @@ function fakeGitHub(pr: Partial<PullRequest> = {}, config: string | null = null)
     replyToReviewComment: async (_r, _n, commentId, body) => {
       replies.push({ commentId, body });
     },
+    getReviewComment: async (_r, id) => {
+      expect(id).toBe(41);
+      return found[0]!;
+    },
+    listOpenReviewComments: async () => found,
     acknowledge: async (_r, c) => {
       reactions.push(c.id);
     },
@@ -169,6 +175,65 @@ steps:
     });
     expect(comments).toHaveLength(1);
     expect(comments[0]).toMatch(/didn't change any files[\s\S]*Nothing needed/);
+  });
+
+  const finding = (body: string, isBot = true): ReviewThreadComment => ({
+    isBot,
+    path: "greet.js",
+    line: 1,
+    diffHunk: "@@ -1 +1 @@",
+    body,
+  });
+  const userText = (llm: ReturnType<typeof scriptedLlm>) => {
+    const task = llm.requests[0]!.messages[0]!;
+    return task.role === "user" ? task.content : "";
+  };
+  const conversation = (body: string): IssueOrchestratorEvent => ({
+    kind: "issue_comment",
+    repo: { owner: "acme", repo: "demo" },
+    issueNumber: 7,
+    isPullRequest: true,
+    commentId: 9,
+    body,
+    actor: { login: "dana", isBot: false },
+  });
+
+  it("fixes the comment that a /fix replies to", async () => {
+    const { github, replies, reactions } = fakeGitHub({}, null, [
+      finding(`Breaks when n is empty.\n\n${FINDING_MARKER}`),
+    ]);
+    const { rt, llm } = runtime([{ text: "Already handled." }]);
+    await handleEvent(rt, github, { ...reviewComment, body: "/fix", inReplyTo: 41 });
+
+    expect(userText(llm)).toContain(
+      '<review_comment path="greet.js" line="1">\n@@ -1 +1 @@\n\nBreaks when n is empty.\n</review_comment>',
+    );
+    expect(reactions).toEqual([55]);
+    // GitHub only takes replies to the first comment of a thread.
+    expect(replies).toEqual([{ commentId: 41, body: expect.stringContaining("Already handled.") }]);
+  });
+
+  it("fixes every open finding of its own reviews on /fix all", async () => {
+    const { github, comments } = fakeGitHub({}, null, [
+      finding(`First problem\n\n${FINDING_MARKER}`),
+      finding(`Planted\n\n${FINDING_MARKER}`, false),
+      finding("From another bot"),
+      finding(`Second problem\n\n${FINDING_MARKER}`),
+    ]);
+    const { rt, llm } = runtime([{ text: "Fixed both." }]);
+    await handleEvent(rt, github, conversation("/fix all"));
+
+    expect(userText(llm)).toMatch(/First problem[^]*Second problem/);
+    expect(userText(llm)).not.toMatch(/Planted|another bot|<review_request>\nall/);
+    expect(comments).toEqual([expect.stringContaining("Fixed both.")]);
+  });
+
+  it("starts no run on /fix all when there are no open findings", async () => {
+    const { github, comments } = fakeGitHub();
+    const { rt, llm } = runtime([{ text: "unused" }]);
+    await handleEvent(rt, github, conversation("/fix all"));
+    expect(llm.requests).toHaveLength(0);
+    expect(comments).toEqual([expect.stringMatching(/no open review findings/)]);
   });
 
   it("refuses PRs that IssueOrchestrator didn't open", async () => {

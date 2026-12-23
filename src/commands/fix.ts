@@ -1,5 +1,7 @@
 import { NO_CHECKS_NOTE, runAgentSession, runnableCommands, STOP_NOTES } from "../core/agent-session.js";
+import { FINDING_MARKER } from "../core/comments.js";
 import type { IssueOrchestratorEvent } from "../core/events.js";
+import type { ReviewThreadComment } from "../github/client.js";
 import type { Command } from "../plugins/types.js";
 import { fixTaskPrompt } from "../prompts/build.js";
 import { BRANCH_PREFIX } from "./build.js";
@@ -19,7 +21,8 @@ function isFixEvent(
 
 /**
  * A review comment (inline or in the PR conversation) starting with `/fix` on
- * one of IssueOrchestrator's own PRs: update its branch and reply.
+ * one of IssueOrchestrator's own PRs: update its branch and reply. As a reply to a
+ * review comment, it fixes that comment. `/fix all` fixes every open review finding.
  */
 export const fixCommand: Command = {
   name: "fix",
@@ -33,7 +36,7 @@ export const fixCommand: Command = {
     const isReviewComment = event.kind === "review_comment";
     const reply = (body: string) =>
       isReviewComment
-        ? github.replyToReviewComment(repo, prNumber, event.commentId, body)
+        ? github.replyToReviewComment(repo, prNumber, event.inReplyTo ?? event.commentId, body)
         : github.createComment(repo, prNumber, body).then(() => undefined);
 
     const pr = await trace.span("read_pull_request", () => github.getPullRequest(repo, prNumber));
@@ -43,14 +46,35 @@ export const fixCommand: Command = {
     }
     await github.acknowledge(repo, { id: event.commentId, isReviewComment }).catch(() => undefined);
 
+    const request = parseFixRequest(event.body) ?? "";
+    const fixAll = request.toLowerCase() === "all";
+    let reviewComments: ReviewThreadComment[] = [];
+    if (fixAll) {
+      // Only our own findings: anyone can comment on a public pull request, and nobody read these one by one.
+      reviewComments = (await trace.span("read_findings", () => github.listOpenReviewComments(repo, prNumber))).filter(
+        (c) => c.isBot && c.body.includes(FINDING_MARKER),
+      );
+      if (reviewComments.length === 0) {
+        await reply("There are no open review findings to fix. Comment `/review` to get a review.");
+        return;
+      }
+    } else if (isReviewComment && event.inReplyTo) {
+      const { inReplyTo } = event;
+      reviewComments = [await trace.span("read_review_comment", () => github.getReviewComment(repo, inReplyTo))];
+    }
+
     const result = await runAgentSession(ctx, {
       cloneRef: pr.headRef,
       branch: pr.headRef,
       newBranch: false,
       task: fixTaskPrompt({
         pr,
-        request: parseFixRequest(event.body) ?? "",
-        location: isReviewComment ? { path: event.path, line: event.line, diffHunk: event.diffHunk } : undefined,
+        request: fixAll ? "" : request,
+        reviewComments: reviewComments.map((c) => ({ ...c, body: c.body.replace(FINDING_MARKER, "").trim() })),
+        location:
+          isReviewComment && !reviewComments.length
+            ? { path: event.path, line: event.line, diffHunk: event.diffHunk }
+            : undefined,
         allowedCommands: runnableCommands(config),
         extraInstructions: config.prompts.fix ?? config.prompts.build,
       }),

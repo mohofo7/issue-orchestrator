@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { builtinTools } from "../src/agent/tools.js";
 import { buildCommand } from "../src/commands/build.js";
 import { parseReviewRequest, reviewCommand } from "../src/commands/review.js";
+import { FINDING_MARKER } from "../src/core/comments.js";
 import { numberPatch } from "../src/core/diff.js";
 import type { IssueOrchestratorEvent } from "../src/core/events.js";
 import { silentLogger } from "../src/core/logger.js";
@@ -41,7 +42,7 @@ beforeEach(async () => {
   git(seed, "push", "-q", remote, "HEAD:refs/pull/7/head"); // the only ref a fork's code has in the base repo
 });
 
-function fakeGitHub(opts: { config?: string; permission?: Permission; state?: string } = {}) {
+function fakeGitHub(opts: { config?: string; permission?: Permission; state?: string; ownPr?: boolean } = {}) {
   const comments: string[] = [];
   const reviews: { prNumber: number; review: Parameters<GitHubClient["createReview"]>[2] }[] = [];
   const reactions: number[] = [];
@@ -63,10 +64,10 @@ function fakeGitHub(opts: { config?: string; permission?: Permission; state?: st
       url: "u",
       title: "Greet by name",
       body: "",
-      headRef: "patch-1",
+      headRef: opts.ownPr ? "issueorchestrator/4" : "patch-1",
       headSha: "abc",
       baseRef: "main",
-      sameRepo: false,
+      sameRepo: opts.ownPr ?? false,
       state: opts.state ?? "open",
     }),
     listChangedFiles: async () => [
@@ -77,6 +78,8 @@ function fakeGitHub(opts: { config?: string; permission?: Permission; state?: st
       reviews.push({ prNumber, review });
     },
     replyToReviewComment: async () => {},
+    getReviewComment: async () => ({ isBot: true, path: "", line: null, diffHunk: "", body: "" }),
+    listOpenReviewComments: async () => [],
     acknowledge: async (_r, c) => {
       reactions.push(c.id);
     },
@@ -153,6 +156,52 @@ it("posts reviews that only comment, on the new side of the diff", async () => {
   ]);
 });
 
+it("reads one review comment, and the first comment of every unresolved thread", async () => {
+  const thread = (isResolved: boolean, body: string, type = "Bot") => ({
+    isResolved,
+    comments: { nodes: [{ author: { __typename: type }, path: "a.ts", line: null, diffHunk: "@@", body }] },
+  });
+  const nodes = [thread(false, "open"), thread(true, "resolved"), thread(false, "human", "User")];
+  const calls: unknown[] = [];
+  const github = createGitHubClient(
+    {
+      request: async (route, params) => {
+        calls.push([route, params]);
+        return route === "POST /graphql"
+          ? { data: { data: { repository: { pullRequest: { reviewThreads: { nodes } } } } } }
+          : { data: { path: "b.ts", line: 3, diff_hunk: "@@ b", body: "Off by one", user: { type: "Bot" } } };
+      },
+    },
+    async () => "",
+  );
+  const repo = { owner: "acme", repo: "demo" };
+  expect(await github.getReviewComment(repo, 41)).toEqual({
+    isBot: true,
+    path: "b.ts",
+    line: 3,
+    diffHunk: "@@ b",
+    body: "Off by one",
+  });
+  expect(await github.listOpenReviewComments(repo, 7)).toEqual([
+    { isBot: true, path: "a.ts", line: null, diffHunk: "@@", body: "open" },
+    { isBot: false, path: "a.ts", line: null, diffHunk: "@@", body: "human" },
+  ]);
+  expect(calls).toEqual([
+    ["GET /repos/{owner}/{repo}/pulls/comments/{comment_id}", { ...repo, comment_id: 41 }],
+    ["POST /graphql", { query: expect.stringContaining("reviewThreads"), variables: { ...repo, number: 7 } }],
+  ]);
+});
+
+it("reports a GraphQL error instead of finding no comments", async () => {
+  const github = createGitHubClient(
+    { request: async () => ({ data: { data: null, errors: [{ message: "Resource not accessible" }] } }) },
+    async () => "",
+  );
+  await expect(github.listOpenReviewComments({ owner: "acme", repo: "demo" }, 7)).rejects.toThrow(
+    "Resource not accessible",
+  );
+});
+
 describe("review flow", () => {
   it("reviews the PR's code with read-only tools and comments on lines of the diff", async () => {
     const { github, reviews, reactions, comments } = fakeGitHub({
@@ -198,7 +247,10 @@ describe("review flow", () => {
     expect(reviews).toHaveLength(1);
     expect(reviews[0]).toMatchObject({
       prNumber: 7,
-      review: { commitSha: "abc", comments: [{ path: "greet.js", line: 2, body: "Callers pass a string." }] },
+      review: {
+        commitSha: "abc",
+        comments: [{ path: "greet.js", line: 2, body: `Callers pass a string.\n\n${FINDING_MARKER}` }],
+      },
     });
     expect(reviews[0]!.review.body).toContain("Breaks callers that pass a string.");
   });
@@ -251,6 +303,18 @@ describe("review flow", () => {
     await handleEvent(runtime(steps).rt, auto.github, approve);
     expect(auto.comments.at(-1)).toContain("Opened draft PR #7");
     expect(auto.reviews).toMatchObject([{ prNumber: 7, review: { body: expect.stringContaining("Looks good.") } }]);
+  });
+
+  it("suggests /fix only where it works", async () => {
+    for (const ownPr of [true, false]) {
+      const { github, reviews } = fakeGitHub({ ownPr });
+      const { rt } = runtime([
+        { toolCalls: [{ name: "add_comment", input: { path: "greet.js", line: 2, body: "Bug." } }] },
+        { text: "One bug." },
+      ]);
+      await handleEvent(rt, github, comment("/review"));
+      expect(reviews[0]!.review.body.includes("`/fix all`")).toBe(ownPr);
+    }
   });
 
   it("refuses closed PRs, and ignores /review from people without write access", async () => {

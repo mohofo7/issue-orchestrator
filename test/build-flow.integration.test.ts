@@ -74,6 +74,8 @@ function fakeGitHub(comments: Comment[] = [], config: string | null = null, file
     listChangedFiles: async () => [],
     createReview: async () => {},
     replyToReviewComment: async () => {},
+    getReviewComment: async () => ({ isBot: true, path: "", line: null, diffHunk: "", body: "" }),
+    listOpenReviewComments: async () => [],
     acknowledge: async () => {},
     getToken: async () => "ghs_secret_token",
   };
