@@ -15,3 +15,8 @@ ignorePaths:
   - "docs/**"
 prompts:
   spec: Prefer small, incremental changes.
+# Remote MCP tools for the agent, in Action mode. Credentials go in the workflow's mcp-credentials input.
+# mcpServers:
+#   docs:
+#     url: https://mcp.example.com/mcp
+#     tools: [search_docs]
