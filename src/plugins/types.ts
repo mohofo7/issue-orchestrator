@@ -182,6 +182,8 @@ export interface CommandContext {
   commandEnv?: Record<string, string>;
   trace: Trace;
   log: Logger;
+  /** This context with another step's settings and model, for a command that runs built-in steps. */
+  forStep(step: string): CommandContext;
 }
 
 export interface Command {

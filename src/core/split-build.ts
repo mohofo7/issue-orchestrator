@@ -20,7 +20,8 @@ function readProgress(commitMessages: string[], commentId: number): { started: b
   return { started: parts.length > 0, done: new Set(parts.filter((m) => !m[2]).map((m) => Number(m[1]))) };
 }
 
-function sumUsage(runs: AgentRun[]): { usage: TokenUsage; costUsd?: number } {
+/** What several agent runs used together. The cost is undefined when one of them has no known price. */
+export function sumUsage(runs: AgentRun[]): { usage: TokenUsage; costUsd?: number } {
   const usage: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
   let costUsd: number | undefined = 0;
   for (const run of runs) {
