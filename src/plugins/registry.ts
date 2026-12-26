@@ -66,13 +66,15 @@ function isPlugin(value: unknown): value is IssueOrchestratorPlugin {
 }
 
 /**
- * Loads plugins by npm package name (or file path). Plugin names come only from
+ * Loads plugins by npm package name (or file path), or "langgraph" for the one that ships with us. Plugin names come only from
  * the operator's environment, never from a target repository's config, so a pull
  * request can't make the server run new code.
  */
 export async function loadPlugins(registry: PluginRegistry, specifiers: string[]): Promise<void> {
   for (const specifier of specifiers) {
-    const mod: Record<string, unknown> = await import(specifier);
+    // Ships with IssueOrchestrator, but its libraries load only for those who turn it on.
+    const mod: Record<string, unknown> =
+      specifier === "langgraph" ? await import("./langgraph.js") : await import(specifier);
     const plugin = mod.default ?? mod.plugin;
     if (!isPlugin(plugin)) {
       throw new Error(`"${specifier}" is not an IssueOrchestrator plugin: export default { name, setup(api) }.`);
