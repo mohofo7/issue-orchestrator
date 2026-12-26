@@ -1,8 +1,14 @@
-import { NO_CHECKS_NOTE, runAgentSession, runnableCommands, STOP_NOTES } from "../core/agent-session.js";
+import {
+  NO_CHECKS_NOTE,
+  runAgentSession,
+  runnableCommands,
+  type SessionResult,
+  STOP_NOTES,
+} from "../core/agent-session.js";
 import { FINDING_MARKER } from "../core/comments.js";
 import type { IssueOrchestratorEvent } from "../core/events.js";
-import type { ReviewThreadComment } from "../github/client.js";
-import type { Command } from "../plugins/types.js";
+import type { PullRequest, ReviewThreadComment } from "../github/client.js";
+import type { Command, CommandContext } from "../plugins/types.js";
 import { fixTaskPrompt } from "../prompts/build.js";
 import { BRANCH_PREFIX } from "./build.js";
 
@@ -19,6 +25,32 @@ function isFixEvent(
   return event.kind === "issue_comment" && event.isPullRequest && parseFixRequest(event.body) !== null;
 }
 
+/** Only open pull requests that IssueOrchestrator opened. */
+export const canFix = (pr: PullRequest): boolean =>
+  pr.headRef.startsWith(BRANCH_PREFIX) && pr.sameRepo && pr.state === "open";
+
+/** Runs the fix agent on the pull request's branch and pushes its commit. */
+export function fixPullRequest(
+  ctx: CommandContext,
+  pr: PullRequest,
+  { reviewComments, ...input }: Pick<Parameters<typeof fixTaskPrompt>[0], "request" | "reviewComments" | "location">,
+): Promise<SessionResult> {
+  const { config } = ctx;
+  return runAgentSession(ctx, {
+    cloneRef: pr.headRef,
+    branch: pr.headRef,
+    newBranch: false,
+    task: fixTaskPrompt({
+      ...input,
+      pr,
+      reviewComments: reviewComments?.map((c) => ({ ...c, body: c.body.replace(FINDING_MARKER, "").trim() })),
+      allowedCommands: runnableCommands(config),
+      extraInstructions: config.prompts.fix ?? config.prompts.build,
+    }),
+    commitTitle: `IssueOrchestrator: address review on #${pr.number}`,
+  });
+}
+
 /**
  * A review comment (inline or in the PR conversation) starting with `/fix` on
  * one of IssueOrchestrator's own PRs: update its branch and reply. As a reply to a
@@ -30,7 +62,7 @@ export const fixCommand: Command = {
   matches: (event) => isFixEvent(event),
 
   async run(ctx) {
-    const { event, config, github, trace } = ctx;
+    const { event, github, trace } = ctx;
     if (!isFixEvent(event)) return;
     const { repo, issueNumber: prNumber } = event;
     const isReviewComment = event.kind === "review_comment";
@@ -40,7 +72,7 @@ export const fixCommand: Command = {
         : github.createComment(repo, prNumber, body).then(() => undefined);
 
     const pr = await trace.span("read_pull_request", () => github.getPullRequest(repo, prNumber));
-    if (!pr.headRef.startsWith(BRANCH_PREFIX) || !pr.sameRepo || pr.state !== "open") {
+    if (!canFix(pr)) {
       await reply("`/fix` only works on open pull requests that IssueOrchestrator opened.");
       return;
     }
@@ -63,22 +95,13 @@ export const fixCommand: Command = {
       reviewComments = [await trace.span("read_review_comment", () => github.getReviewComment(repo, inReplyTo))];
     }
 
-    const result = await runAgentSession(ctx, {
-      cloneRef: pr.headRef,
-      branch: pr.headRef,
-      newBranch: false,
-      task: fixTaskPrompt({
-        pr,
-        request: fixAll ? "" : request,
-        reviewComments: reviewComments.map((c) => ({ ...c, body: c.body.replace(FINDING_MARKER, "").trim() })),
-        location:
-          isReviewComment && !reviewComments.length
-            ? { path: event.path, line: event.line, diffHunk: event.diffHunk }
-            : undefined,
-        allowedCommands: runnableCommands(config),
-        extraInstructions: config.prompts.fix ?? config.prompts.build,
-      }),
-      commitTitle: `IssueOrchestrator: address review on #${prNumber}`,
+    const result = await fixPullRequest(ctx, pr, {
+      request: fixAll ? "" : request,
+      reviewComments,
+      location:
+        isReviewComment && !reviewComments.length
+          ? { path: event.path, line: event.line, diffHunk: event.diffHunk }
+          : undefined,
     });
     const { run, footer } = result;
 

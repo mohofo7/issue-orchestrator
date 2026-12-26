@@ -8,12 +8,14 @@ import type { IssueOrchestratorEvent } from "../core/events.js";
 import { checkoutPullRequest } from "../core/git.js";
 import { makeIgnoreMatcher } from "../core/repo-context.js";
 import { runStepAgent } from "../core/step-agent.js";
-import type { ReviewComment } from "../github/client.js";
-import type { Command } from "../plugins/types.js";
+import type { PullRequest, ReviewComment } from "../github/client.js";
+import type { Command, CommandContext } from "../plugins/types.js";
 import { BRANCH_PREFIX } from "./build.js";
 import { REVIEW_SYSTEM_PROMPT, reviewTaskPrompt } from "../prompts/review.js";
 
 const MAX_DIFF_CHARS = 200_000;
+
+export const NOTHING_TO_REVIEW = "There is nothing to review: every changed file is ignored.";
 
 const STOP_NOTES: Record<AgentRun["stoppedBy"], string> = {
   done: "",
@@ -64,6 +66,70 @@ function addCommentTool(
   };
 }
 
+/** Reviews a pull request and posts the result, with its inline comments. Returns null when every changed file is ignored. */
+export async function reviewPullRequest(
+  ctx: CommandContext,
+  pr: PullRequest,
+  request: string,
+): Promise<{ run: AgentRun; comments: ReviewComment[] } | null> {
+  const { config, github, model, sandbox, trace } = ctx;
+  const { repo } = ctx.event;
+  const started = Date.now();
+  const isIgnored = makeIgnoreMatcher(config.ignorePaths);
+  const files = (await trace.span("read_diff", () => github.listChangedFiles(repo, pr.number))).filter(
+    (f) => !isIgnored(f.path),
+  );
+  if (files.length === 0) return null;
+  const diff = describeDiff(files);
+  const info = await github.getRepoInfo(repo);
+  const token = await github.getToken();
+  const workspace = await trace.span("create_workspace", () =>
+    sandbox.createWorkspace({ cloneUrl: info.cloneUrl, token, ref: pr.baseRef, noCommands: true }),
+  );
+  try {
+    await trace.span("checkout_pull_request", () => checkoutPullRequest(workspace, pr.number, token));
+    const comments: ReviewComment[] = [];
+    const run = await runStepAgent(ctx, {
+      system: REVIEW_SYSTEM_PROMPT,
+      task: reviewTaskPrompt({
+        pr,
+        diff: diff.text,
+        request,
+        extraInstructions: config.prompts.review,
+      }),
+      // Pull request code is never run, because anyone may have written it.
+      tools: [...pickTools(ctx.tools, config.tools ?? [...READ_ONLY_TOOLS]), addCommentTool(diff.lines, comments)],
+      toolContext: { workspace, isIgnored, allowedCommands: [], commandTimeoutMs: 0 },
+    });
+
+    const footer = formatFooter({
+      model,
+      usage: run.usage,
+      costUsd: run.costUsd,
+      durationMs: Date.now() - started,
+      traceUrl: trace.url,
+    });
+    const body = [
+      "### 🔎 IssueOrchestrator review",
+      "",
+      STOP_NOTES[run.stoppedBy],
+      run.summary || "(no summary)",
+      // `/fix` only works on our own pull requests.
+      ...(comments.length && pr.sameRepo && pr.headRef.startsWith(BRANCH_PREFIX)
+        ? ["", "Reply `/fix` to a comment to fix it, or comment `/fix all`."]
+        : []),
+      "",
+      footer,
+    ].join("\n");
+    await trace.span("post_review", () =>
+      github.createReview(repo, pr.number, { commitSha: pr.headSha, body, comments }),
+    );
+    return { run, comments };
+  } finally {
+    await workspace.dispose();
+  }
+}
+
 /**
  * `/review` in a pull request's conversation, or a newly opened pull request when
  * `triggers.autoReview` is on: read the change and post a review with inline comments.
@@ -77,9 +143,8 @@ export const reviewCommand: Command = {
   },
 
   async run(ctx) {
-    const { event, config, github, model, sandbox, trace } = ctx;
+    const { event, github, trace } = ctx;
     const { repo, issueNumber: prNumber } = event;
-    const started = Date.now();
 
     const pr = await trace.span("read_pull_request", () => github.getPullRequest(repo, prNumber));
     if (pr.state !== "open") {
@@ -90,60 +155,9 @@ export const reviewCommand: Command = {
       await github.acknowledge(repo, { id: event.commentId, isReviewComment: false }).catch(() => undefined);
     }
 
-    const isIgnored = makeIgnoreMatcher(config.ignorePaths);
-    const files = (await trace.span("read_diff", () => github.listChangedFiles(repo, prNumber))).filter(
-      (f) => !isIgnored(f.path),
-    );
-    if (files.length === 0) {
-      await github.createComment(repo, prNumber, "There is nothing to review: every changed file is ignored.");
-      return;
-    }
-    const diff = describeDiff(files);
-    const info = await github.getRepoInfo(repo);
-    const token = await github.getToken();
-    const workspace = await trace.span("create_workspace", () =>
-      sandbox.createWorkspace({ cloneUrl: info.cloneUrl, token, ref: pr.baseRef, noCommands: true }),
-    );
-    try {
-      await trace.span("checkout_pull_request", () => checkoutPullRequest(workspace, prNumber, token));
-      const comments: ReviewComment[] = [];
-      const run = await runStepAgent(ctx, {
-        system: REVIEW_SYSTEM_PROMPT,
-        task: reviewTaskPrompt({
-          pr,
-          diff: diff.text,
-          request: event.kind === "issue_comment" ? (parseReviewRequest(event.body) ?? "") : "",
-          extraInstructions: config.prompts.review,
-        }),
-        // Pull request code is never run, because anyone may have written it.
-        tools: [...pickTools(ctx.tools, config.tools ?? [...READ_ONLY_TOOLS]), addCommentTool(diff.lines, comments)],
-        toolContext: { workspace, isIgnored, allowedCommands: [], commandTimeoutMs: 0 },
-      });
-
-      const footer = formatFooter({
-        model,
-        usage: run.usage,
-        costUsd: run.costUsd,
-        durationMs: Date.now() - started,
-        traceUrl: trace.url,
-      });
-      const body = [
-        "### 🔎 IssueOrchestrator review",
-        "",
-        STOP_NOTES[run.stoppedBy],
-        run.summary || "(no summary)",
-        // `/fix` only works on our own pull requests.
-        ...(comments.length && pr.sameRepo && pr.headRef.startsWith(BRANCH_PREFIX)
-          ? ["", "Reply `/fix` to a comment to fix it, or comment `/fix all`."]
-          : []),
-        "",
-        footer,
-      ].join("\n");
-      await trace.span("post_review", () =>
-        github.createReview(repo, prNumber, { commitSha: pr.headSha, body, comments }),
-      );
-    } finally {
-      await workspace.dispose();
+    const request = event.kind === "issue_comment" ? (parseReviewRequest(event.body) ?? "") : "";
+    if (!(await reviewPullRequest(ctx, pr, request))) {
+      await github.createComment(repo, prNumber, NOTHING_TO_REVIEW);
     }
   },
 };

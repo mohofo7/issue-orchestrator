@@ -9,7 +9,7 @@ import {
 import type { McpCredentials } from "../config/mcp-credentials.js";
 import type { GitHubClient } from "../github/client.js";
 import type { AgentTool } from "../agent/tools.js";
-import type { Command, LlmProvider, Sandbox, Tracer } from "../plugins/types.js";
+import type { Command, CommandContext, LlmProvider, Sandbox, Tracer } from "../plugins/types.js";
 import { formatError } from "./comments.js";
 import type { IssueOrchestratorEvent } from "./events.js";
 import type { Logger } from "./logger.js";
@@ -102,21 +102,25 @@ export async function handleEvent(
       model,
     });
     log.info("running command", { ...where, command: command.name, provider: llm.name, model });
+    const context = (config: StepConfig, chosen: { llm: LlmProvider; model: string }): CommandContext => ({
+      event,
+      config,
+      github,
+      ...chosen,
+      sandbox: runtime.sandbox,
+      tools: runtime.tools,
+      mcpCredentials: runtime.mcpCredentials,
+      commandEnv: runtime.commandEnv,
+      trace,
+      log,
+      forStep(step) {
+        const stepConfig = configForStep(repoConfig, step);
+        return context(stepConfig, chooseModel(runtime, stepConfig));
+      },
+    });
     let next: IssueOrchestratorEvent | void;
     try {
-      next = await command.run({
-        event,
-        config,
-        github,
-        llm,
-        model,
-        sandbox: runtime.sandbox,
-        tools: runtime.tools,
-        mcpCredentials: runtime.mcpCredentials,
-        commandEnv: runtime.commandEnv,
-        trace,
-        log,
-      });
+      next = await command.run(context(config, chosen));
       await trace.end({ output: "ok" });
     } catch (error) {
       await trace.end({ error });

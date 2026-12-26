@@ -31,6 +31,7 @@
 - [Tracing](#tracing)
 - [Self-hosting (optional)](#self-hosting-optional)
 - [Plugins](#plugins)
+- [Autofix with LangGraph](#autofix-with-langgraph)
 - [Architecture](#architecture)
 - [Design decisions and tradeoffs](#design-decisions-and-tradeoffs)
 - [Security](#security)
@@ -38,19 +39,20 @@
 
 ## How it works
 
-| You do                                                   | IssueOrchestrator does                                                                                                                                                |
-| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Add the `ai:spec` label to an issue                      | Reads the issue and the relevant files, then comments with a spec                                                                                                     |
-| Comment `/revise ...` on an issue with a spec            | Reacts 👀 and posts an updated spec that follows your feedback. `/approve` builds the latest one                                                                      |
-| Comment `/split` on an issue                             | Comments with a proposed list of smaller issues, each the size of one PR. Text after `/split` tells it how to divide the work, or what to change in the last proposal |
-| Comment `/approve all` on a proposed split               | Builds every part in order on one branch, with a commit for each, then opens one draft PR                                                                             |
-| Comment `/approve` on a proposed split                   | Creates the parts as sub-issues instead, for you to start one by one                                                                                                  |
-| Comment `/approve` (or add `ai:build`)                   | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR         |
-| Start a review comment with `/fix ...` on a PR it opened | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                                   |
-| Reply `/fix` to a review comment on such a PR            | The same, for the problem that comment describes. You can add details after `/fix`                                                                                    |
-| Comment `/fix all` on such a PR                          | Fixes every finding from its own reviews whose thread isn't resolved, in one commit, and says what it did about each                                                  |
-| Comment `/review` on any open PR                         | Reads the change and the code around it, then posts a review with inline comments. Text after `/review` tells it what to focus on                                     |
-| Open a PR, with [`autoReview`](#automatic-reviews) on    | The same review, without asking                                                                                                                                       |
+| You do                                                                                        | IssueOrchestrator does                                                                                                                                                |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Add the `ai:spec` label to an issue                                                           | Reads the issue and the relevant files, then comments with a spec                                                                                                     |
+| Comment `/revise ...` on an issue with a spec                                                 | Reacts 👀 and posts an updated spec that follows your feedback. `/approve` builds the latest one                                                                      |
+| Comment `/split` on an issue                                                                  | Comments with a proposed list of smaller issues, each the size of one PR. Text after `/split` tells it how to divide the work, or what to change in the last proposal |
+| Comment `/approve all` on a proposed split                                                    | Builds every part in order on one branch, with a commit for each, then opens one draft PR                                                                             |
+| Comment `/approve` on a proposed split                                                        | Creates the parts as sub-issues instead, for you to start one by one                                                                                                  |
+| Comment `/approve` (or add `ai:build`)                                                        | Clones the repo into a temp workspace, implements the spec with an agent, runs your allowed commands, pushes `issueorchestrator/<issue>` and opens a draft PR         |
+| Start a review comment with `/fix ...` on a PR it opened                                      | Reacts 👀, updates the same branch with a new commit, and replies with what changed                                                                                   |
+| Reply `/fix` to a review comment on such a PR                                                 | The same, for the problem that comment describes. You can add details after `/fix`                                                                                    |
+| Comment `/fix all` on such a PR                                                               | Fixes every finding from its own reviews whose thread isn't resolved, in one commit, and says what it did about each                                                  |
+| Comment `/review` on any open PR                                                              | Reads the change and the code around it, then posts a review with inline comments. Text after `/review` tells it what to focus on                                     |
+| Open a PR, with [`autoReview`](#automatic-reviews) on                                         | The same review, without asking                                                                                                                                       |
+| Comment `/autofix` on a PR it opened, with [the LangGraph plugin](#autofix-with-langgraph) on | Reviews, fixes and reviews again until the review is clean                                                                                                            |
 
 Only people with write access to the repo can trigger it. Every comment ends with the model, tokens, cost, duration and a trace link.
 
@@ -143,6 +145,7 @@ with:
   # command-env: JAVA_HOME,DATABASE_URL # see "The agent's environment" below
   # sandbox: docker             # see "Docker sandbox" below
   # sandbox-image: python:3.13
+  # plugins: langgraph          # adds /autofix; see "Autofix with LangGraph" below
   # tracer: langfuse
   # langfuse-public-key: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
   # langfuse-secret-key: ${{ secrets.LANGFUSE_SECRET_KEY }}
@@ -450,7 +453,7 @@ IssueOrchestrator is a plain Node.js server in a Docker image. It needs Node 22 
 | `ISSUEORCHESTRATOR_MODEL`                                         | no*      | Default model (*required for `openai`)                                                            |
 | `ISSUEORCHESTRATOR_TRACER`                                        | no       | `none` (default) or `langfuse`                                                                    |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | no       | For the Langfuse tracer                                                                           |
-| `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages                                                                   |
+| `ISSUEORCHESTRATOR_PLUGINS`                                       | no       | Comma-separated plugin packages, or `langgraph` for [`/autofix`](#autofix-with-langgraph)         |
 | `ISSUEORCHESTRATOR_SANDBOX`                                       | no       | `local` (default), [`docker`](#docker-sandbox), or one from a plugin                              |
 | `ISSUEORCHESTRATOR_SANDBOX_IMAGE`                                 | no       | Image for the `docker` sandbox (default `node:22`)                                                |
 | `ISSUEORCHESTRATOR_COMMAND_ENV`                                   | no       | Names of variables the agent's commands may see; see [below](#3-add-tools-for-the-agent-optional) |
@@ -562,6 +565,28 @@ Install the package next to IssueOrchestrator and enable it with `ISSUEORCHESTRA
 
 Plugins load only from the operator's settings, never from a target repo's config, so a pull request can't make IssueOrchestrator run new code.
 
+## Autofix with LangGraph
+
+This optional plugin ships with IssueOrchestrator and is off by default. It adds `/autofix`, for pull requests that IssueOrchestrator opened: review the code, fix the findings, and review again until the review is clean. The loop is a [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/overview) graph:
+
+```mermaid
+flowchart LR
+  S((start)) --> R[review]
+  R -->|has findings| F[fix]
+  F -->|pushed a commit| R
+  R -->|clean, or a limit| E((end))
+  F -->|changed nothing, or a limit| E
+```
+
+Turn it on with `plugins: langgraph` in the workflow file, or `ISSUEORCHESTRATOR_PLUGINS=langgraph` on a server. Then comment `/autofix` on the pull request.
+
+- **What you get:** a normal review with inline comments for each round, a commit for each fix, and one comment at the end that says why it stopped and what each round did.
+- **When it stops:** the review has no findings, a fix changes no files, a review hits a limit, three rounds of fixes are done, or the loop's budget is spent.
+- **Budget:** the shared `maxCostUsd` and `maxTokensPerRun` cover the whole loop. Each review and fix also keeps the limits, model and other settings of its own [step](#settings-per-step).
+- **Time:** a loop can take longer than one fix. With the Action, raise `timeout-minutes` in the workflow file if it gets cut off. Finished fixes are already pushed.
+
+The code is one file: [`src/plugins/langgraph.ts`](src/plugins/langgraph.ts).
+
 ## Architecture
 
 ```mermaid
@@ -579,6 +604,9 @@ flowchart LR
   C -->|/approve, ai:build| B[Build<br/>one issue, or each part of a split]
   C -->|/fix| F[Fix]
   C -->|/review, new PR| R[Review]
+  C -.->|/autofix, optional| AF[LangGraph loop]
+  AF -.-> R
+  AF -.-> F
   B --> SE[Agent session]
   SP --> L
   SL --> L
@@ -611,7 +639,7 @@ src/
   sandbox/        local and Docker sandboxes, process runner
   tracing/        none, langfuse
   config/         operator config (env) and repo config (Zod), skill files
-  plugins/        extension interfaces and the registry
+  plugins/        extension interfaces, the registry and the optional LangGraph plugin
 ```
 
 ## Design decisions and tradeoffs
@@ -619,6 +647,7 @@ src/
 - **One core, two entry points.** The server and the Action turn GitHub payloads into the same small event type and call the same orchestrator. Every command works in both, and the core never sees a raw webhook payload.
 - **Plain Octokit, not Probot.** `@octokit/app` and `@octokit/webhooks` do signature checks and installation auth with less code and fewer dependencies. Probot's extras (its own server, logging, config loading) weren't needed.
 - **Our own agent loop.** It's about 100 lines and provider-neutral, so the same loop drives Claude and OpenAI-compatible models, enforces hard limits after every call, and traces each step. A framework would hide exactly the parts that matter here.
+- **LangGraph for one loop, as an option.** `/autofix` has a cycle and several ways to end, which a graph shows well. A plain loop would work too, so LangGraph stays out of the core: it loads only when the plugin is on, and it decides what runs next, while the steps are the same code as `/review` and `/fix`. It keeps no checkpoints, because the pull request holds the state.
 - **Full-file writes, not diffs.** `write_file` takes the whole new content. It costs more tokens than patch-style edits, but models rarely get it wrong and there's no patch format to fail on.
 - **Exact-match command allowlist with no shell.** Less flexible than shell scripts, but there's nothing to inject into. If a repo needs a pipeline, it can add a script to `package.json` and allow that.
 - **Plain push, never force.** A second `/approve` refuses if the branch exists, and `/fix` adds commits on top. Nobody's work on an IssueOrchestrator branch is ever overwritten.

@@ -61,7 +61,9 @@ inputs:
     description: Image for the docker sandbox, for example python:3.13. Defaults to node:22.
     required: false
   plugins:
-    description: Comma-separated npm packages with extra IssueOrchestrator plugins (must be installed in the workflow).
+    description: >-
+      Comma-separated plugins. "langgraph" ships with IssueOrchestrator and adds the /autofix command. Others are npm
+      packages that must be installed in the workflow.
     required: false
 runs:
   using: node24
